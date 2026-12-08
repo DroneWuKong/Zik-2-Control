@@ -1,0 +1,6 @@
+.gradle/
+.idea/
+build/
+local.properties
+*.p12
+*.jks

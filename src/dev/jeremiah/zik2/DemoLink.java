@@ -1,0 +1,145 @@
+package dev.jeremiah.zik2;
+
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+
+/** In-memory, independent of Bluetooth. State is reset for each demo session. */
+public final class DemoLink implements Headset.Link {
+  private final Map<String, String> values = new HashMap<String, String>();
+
+  public DemoLink() {
+    values.put("noise_control.enabled", "true");
+    values.put("noise_control.type", "anc");
+    values.put("noise_control.value", "1");
+    values.put("noise_control.phone_mode", "aoc");
+    values.put("noise_control.phone_mode_value", "1");
+    values.put("smart_audio_tune.enabled", "false");
+    values.put("equalizer.enabled", "true");
+    values.put("thumb_equalizer.r", "0");
+    values.put("thumb_equalizer.theta", "0");
+    values.put("sound_effect.enabled", "false");
+    values.put("sound_effect.room_size", "living");
+    values.put("sound_effect.angle", "90");
+    values.put("head_detection.enabled", "true");
+    values.put("auto_connection.enabled", "true");
+    values.put("auto_power_off.value", "15");
+    values.put("battery.percent", "72");
+    values.put("battery.state", "in_use");
+    values.put("software.sip6", "2.05");
+  }
+
+  @Override
+  public Map<String, String> get(String endpoint, String tag) throws IOException {
+    String[] keys;
+    String expected;
+    switch (endpoint) {
+      case "/api/system/battery/get":
+        expected = "battery";
+        keys = new String[] {"percent", "state"};
+        break;
+      case "/api/software/version/get":
+        expected = "software";
+        keys = new String[] {"sip6"};
+        break;
+      case "/api/audio/noise_control/phone_mode/get":
+        expected = "noise_control";
+        keys = new String[] {"phone_mode", "phone_mode_value"};
+        break;
+      case "/api/audio/smart_audio_tune/get":
+        expected = "smart_audio_tune";
+        keys = new String[] {"enabled"};
+        break;
+      case "/api/audio/noise_control/get":
+        expected = "noise_control";
+        keys = new String[] {"type", "value"};
+        break;
+      case "/api/audio/thumb_equalizer/value/get":
+        expected = "thumb_equalizer";
+        keys = new String[] {"r", "theta"};
+        break;
+      case "/api/audio/sound_effect/get":
+        expected = "sound_effect";
+        keys = new String[] {"angle", "room_size", "enabled"};
+        break;
+      case "/api/system/auto_power_off/get":
+        expected = "auto_power_off";
+        keys = new String[] {"value"};
+        break;
+      default:
+        expected = toggleTag(endpoint, "/get");
+        keys = new String[] {"enabled"};
+    }
+    if (!expected.equals(tag)) throw new IOException("Unexpected tag " + tag + " for " + endpoint);
+    Map<String, String> response = new HashMap<String, String>();
+    for (String key : keys) response.put(key, values.get(tag + "." + key));
+    return response;
+  }
+
+  @Override
+  public void set(String endpoint, String argument) throws IOException {
+    switch (endpoint) {
+      case "/api/audio/smart_audio_tune/set":
+        values.put("smart_audio_tune.enabled", argument);
+        break;
+      case "/api/audio/noise_control/phone_mode/set":
+      case "/api/audio/noise_control/set":
+        {
+          String[] mode = argument.split("&value=", -1);
+          if (mode.length != 2) throw new IOException("Invalid noise control arguments");
+          if (endpoint.endsWith("/phone_mode/set")) {
+            values.put("noise_control.phone_mode", mode[0]);
+            values.put("noise_control.phone_mode_value", mode[1]);
+            break;
+          }
+          values.put("noise_control.type", mode[0]);
+          values.put("noise_control.value", mode[1]);
+          values.put("noise_control.enabled", Boolean.toString(!"off".equals(mode[0])));
+          break;
+        }
+      case "/api/audio/thumb_equalizer/value/set":
+        {
+          String[] bands = argument.split(",", -1);
+          if (bands.length != 7) throw new IOException("Expected five gains and two coordinates");
+          values.put("thumb_equalizer.r", bands[5]);
+          values.put("thumb_equalizer.theta", bands[6]);
+          break;
+        }
+      case "/api/audio/sound_effect/angle/set":
+        values.put("sound_effect.angle", argument);
+        break;
+      case "/api/audio/sound_effect/room_size/set":
+        values.put("sound_effect.room_size", argument);
+        break;
+      case "/api/system/auto_power_off/set":
+        values.put("auto_power_off.value", argument);
+        break;
+      default:
+        if (!Arrays.asList("true", "false").contains(argument))
+          throw new IOException("Expected switch state");
+        values.put(toggleTag(endpoint, "/set") + ".enabled", argument);
+    }
+  }
+
+  private static String toggleTag(String endpoint, String operation) throws IOException {
+    if (!endpoint.endsWith("/enabled" + operation))
+      throw new IOException("Unknown endpoint " + endpoint);
+    String path =
+        endpoint.substring(0, endpoint.length() - operation.length() - "/enabled".length());
+    switch (path) {
+      case "/api/audio/noise_control":
+        return "noise_control";
+      case "/api/audio/equalizer":
+        return "equalizer";
+      case "/api/audio/sound_effect":
+        return "sound_effect";
+      case "/api/system/head_detection":
+        return "head_detection";
+      case "/api/system/auto_connection":
+        return "auto_connection";
+      default:
+        throw new IOException("Unknown switch " + endpoint);
+    }
+  }
+}

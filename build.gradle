@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' version '8.8.2' }
+
+android {
+    namespace 'dev.jeremiah.zik2'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'dev.jeremiah.zik2'
+        minSdk 31
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+    sourceSets.main {
+        manifest.srcFile 'AndroidManifest.xml'
+        java.srcDirs = ['src']
+        res.srcDirs = ['res']
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
