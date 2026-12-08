@@ -1,6 +1,6 @@
-# Internal 0.4.0 milestone
+# Internal 0.6.0 milestone
 
-Local smart rules. Includes the earlier milestones from this series.
+Profile file transfers. Includes the earlier milestones from this series.
 
 # Zik 2 Control for Android
 

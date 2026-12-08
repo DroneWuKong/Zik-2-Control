@@ -1129,6 +1129,7 @@ public final class MainActivity extends Activity {
       sectionTitle(body, "Automatic tuning", "eq");
       setting(surface(body, CARD, 0), "Track rules", rules.summary(), rules::open).setEnabled(!busy);
     }
+    drawBackupActions();
     List<String> names = new ArrayList<>(profiles().getAll().keySet());
     Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
     if (!names.isEmpty()) {
@@ -1139,6 +1140,19 @@ public final class MainActivity extends Activity {
         v.setEnabled(!busy);
       }
     }
+  }
+
+  private void drawBackupActions() {
+    sectionTitle(body, "Profile backups", "profiles");
+    LinearLayout backups = surface(body, CARD, 0);
+    setting(backups, "Import profiles", "Open file", () -> ProfileBackup.startImport(this, demo));
+    setting(backups, "Export profiles", "Save file", () -> ProfileBackup.startExport(this, demo))
+        .setEnabled(!profiles().getAll().isEmpty());
+  }
+
+  @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    super.onActivityResult(requestCode, resultCode, data);
+    ProfileBackup.handle(this, requestCode, resultCode, data, () -> render(true));
   }
 
   private JSONObject snapshot() throws JSONException {
