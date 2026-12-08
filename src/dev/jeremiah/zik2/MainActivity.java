@@ -54,7 +54,8 @@ public final class MainActivity extends Activity {
   private ScrollView scroller;
   private String deviceName = "", battery = "", firmware = "", status = "", tab = "Sound";
   private String deviceKey = "", lastTrace = "";
-  private boolean demo, busy;
+  private boolean demo, busy, readsChecked, recoveryAttempted;
+  private String firstReadFailure = "";
   private boolean reconnectAfterPermission;
   private String lastAnc = "anc,1", lastStreet = "aoc,1";
   private static final long BATTERY_INTERVAL_MS = 60_000L;
@@ -204,11 +205,14 @@ public final class MainActivity extends Activity {
     lastAnc = "anc,1";
     lastStreet = "aoc,1";
     if (transport != null) {
-      lastTrace = transport.diagnostics();
+      lastTrace = sessionDiagnostics();
       transport.close();
     }
     transport = null;
     headset = null;
+    readsChecked = false;
+    recoveryAttempted = false;
+    firstReadFailure = "";
     inspector = null;
     stagedRadius = -1;
     stagedAngle = 0;
@@ -254,6 +258,8 @@ public final class MainActivity extends Activity {
             profiles(),
             () ->
                 !busy
+                    && readsChecked
+                    && !values.isEmpty()
                     && !batteryPollInFlight
                     && stagedRadius < 0
                     && stageDraft.isEmpty()
@@ -393,6 +399,7 @@ public final class MainActivity extends Activity {
                 gen,
                 () -> {
                   headset = model;
+                  busy = false;
                   createSessionTools(link);
                   connectionPrefs()
                       .edit()
@@ -474,8 +481,10 @@ public final class MainActivity extends Activity {
                   return;
                 }
                 lastBatteryRead = SystemClock.elapsedRealtime();
+                boolean hadBattery = hasBatteryReply();
                 battery = result;
-                if (batteryLabel != null) bindBattery(batteryLabel);
+                if (readsChecked && hadBattery != hasBatteryReply()) render(true);
+                else if (batteryLabel != null) bindBattery(batteryLabel);
                 scheduleBatteryPoll();
               });
         });
@@ -489,60 +498,76 @@ public final class MainActivity extends Activity {
 
   private void refresh() {
     final Headset model = headset;
-    if (model == null) return;
+    if (model == null || busy) return;
     final int gen = generation;
+    final BluetoothLink session = transport;
+    final boolean allowRecovery = session != null && !recoveryAttempted;
     busy = true;
     status = "Reading headset settings…";
     render(true);
     io.execute(
         () -> {
-          Map<String, String> fresh = new HashMap<>(), failed = new HashMap<>();
-          String level, version = "";
-          try {
-            level = model.battery();
-          } catch (Exception ex) {
-            level = "Unavailable";
-            failed.put("battery", message(ex));
-          }
-          try {
-            version = model.firmware();
-          } catch (IOException ignored) {
-          }
-          for (Headset.Feature f : Headset.features()) {
-            try {
-              fresh.put(f.id, model.read(f));
-            } catch (Exception ex) {
-              failed.put(f.id, message(ex));
-            }
-          }
-          final String fw = version, finalLevel = level;
+          HeadsetReadout readout =
+              HeadsetReadout.read(
+                  model, allowRecovery, () -> session == null || !session.isClosed());
           post(
               gen,
               () -> {
+                recoveryAttempted |= readout.recoveryAttempted;
+                if (firstReadFailure.isEmpty()) firstReadFailure = readout.firstFailure;
                 if (linkLost()) {
-                  lost("The headphones stopped responding.");
+                  lost("The headset control connection closed while reading settings.");
                   return;
                 }
                 values.clear();
-                values.putAll(fresh);
+                values.putAll(readout.values);
                 errors.clear();
-                errors.putAll(failed);
-                battery = finalLevel;
+                errors.putAll(readout.errors);
+                battery = readout.battery;
+                firmware = readout.firmware;
+                readsChecked = true;
                 lastBatteryRead = SystemClock.elapsedRealtime();
                 rememberStrength(values.get(NoiseShortcuts.MODE.id));
-                firmware = fw;
                 busy = false;
-                status =
-                    failed.isEmpty()
-                        ? ""
-                        : failed.size()
-                            + " setting"
-                            + (failed.size() == 1 ? "" : "s")
-                            + " could not be read.";
+                status = "";
                 render(true);
                 scheduleBatteryPoll();
               });
         });
+  }
+
+  private boolean hasBatteryReply() {
+    return !battery.isEmpty() && !"Unavailable".equals(battery);
+  }
+
+  private int readableCount() {
+    return values.size() + (hasBatteryReply() ? 1 : 0) + (firmware.isEmpty() ? 0 : 1);
+  }
+
+  private int expectedReads() {
+    return Headset.features().size() + 2;
+  }
+
+  private void drawReadStatus() {
+    if (demo || !readsChecked || readableCount() == expectedReads() || busy) return;
+    int count = readableCount();
+    String summary =
+        count == 0
+            ? "The Bluetooth control connection opened, but the headset returned no readable"
+                  + " settings."
+            : count + " of " + expectedReads() + " headset readings available.";
+    space(body, 8);
+    text(body, summary, 14, INK, false)
+        .setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    if (count == 0 && errors.containsKey("battery"))
+      text(body, "Battery — " + errors.get("battery"), 13, MUTED, false);
+    LinearLayout actions = row(body);
+    actions.addView(
+        makeButton("Retry reads", false, this::refresh), new LinearLayout.LayoutParams(0, -2, 1));
+    gap(actions, 6);
+    actions.addView(
+        makeButton("Connection details", false, this::details),
+        new LinearLayout.LayoutParams(0, -2, 1));
   }
 
   private void rememberStrength(String mode) {
@@ -764,6 +789,9 @@ public final class MainActivity extends Activity {
         TextView line = text(body, status, 13, MUTED, false);
         line.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
       }
+      drawReadStatus();
+      if (!demo && !tab.equals("Profiles"))
+        button(body, "Check media output", false, () -> MediaOutputUi.show(this));
       space(body, 14);
       if (tab.equals("Sound")) drawSound();
       else if (tab.equals("Headset")) drawHeadset();
@@ -796,15 +824,23 @@ public final class MainActivity extends Activity {
     title.setTypeface(displayFont());
     TextView version = text(identity, releaseName, 12, MUTED, false);
     version.setTypeface(Typeface.MONOSPACE);
-    String label = demo ? "Demo" : linked ? "Connected" : busy ? "Connecting" : "Disconnected";
+    String label;
+    if (demo) label = "Demo";
+    else if (!linked) label = busy ? "Connecting" : "Disconnected";
+    else if (!readsChecked) label = "Checking";
+    else if (readableCount() == 0) label = "No data";
+    else if (readableCount() < expectedReads()) label = "Partial";
+    else label = "Connected";
+    boolean verified = linked && readsChecked && readableCount() == expectedReads();
+    boolean warning = linked && readsChecked && !verified;
     LinearLayout indicator = row(bar);
     indicator.setPadding(dp(8), dp(5), dp(9), dp(5));
-    int light = demo ? 0xffb7b8f2 : linked ? ACCENT : MUTED;
+    int light = demo ? 0xffb7b8f2 : warning ? 0xfff2c779 : verified ? ACCENT : MUTED;
     indicator.setBackground(
         outline(
-            demo ? 0xff252536 : linked ? 0xff142c29 : 0xff191f26,
+            demo ? 0xff252536 : warning ? 0xff322a20 : verified ? 0xff142c29 : 0xff191f26,
             16,
-            demo ? 0xff403e56 : linked ? 0xff2a4d46 : LINE));
+            demo ? 0xff403e56 : warning ? 0xff5c4930 : verified ? 0xff2a4d46 : LINE));
     View dot = new View(this);
     dot.setBackground(bg(light, 8));
     indicator.addView(dot, dp(6), dp(6));
@@ -854,6 +890,7 @@ public final class MainActivity extends Activity {
         MUTED,
         false);
     drawConnectActions(body);
+    if (!busy) button(body, "Check media output", false, () -> MediaOutputUi.show(this));
     if (!status.isEmpty() && !busy) {
       space(body, 8);
       text(body, status, 14, INK, false);
@@ -1174,7 +1211,8 @@ public final class MainActivity extends Activity {
     LinearLayout options = surface(body, CARD, 0);
     View refresh = setting(options, "Refresh", "Read settings", this::refresh);
     refresh.setEnabled(!busy);
-    if (!demo) setting(options, "Connection details", "View log", this::details);
+    if (!demo && (!readsChecked || readableCount() == expectedReads() || busy))
+      setting(options, "Connection details", "View log", this::details);
     setting(options, demo ? "Exit demo" : "Disconnect", "", this::disconnect);
   }
 
@@ -1206,7 +1244,7 @@ public final class MainActivity extends Activity {
                                 simulated
                                     ? "Demo travel mode ended the simulated connection."
                                     : "Travel mode acknowledged. Use the audio cable. Reconnect in"
-                                          + " Bluetooth settings to return.";
+                                        + " Bluetooth settings to return.";
                             render(false);
                           } else {
                             busy = false;
@@ -1223,7 +1261,7 @@ public final class MainActivity extends Activity {
                             lost(
                                 travel
                                     ? "Travel mode could not be confirmed. Reconnect in Bluetooth"
-                                          + " settings."
+                                        + " settings."
                                     : message(ex));
                             return;
                           }
@@ -1334,7 +1372,7 @@ public final class MainActivity extends Activity {
                       demo
                           ? "Demo curve applied locally."
                           : "The headset accepted the curve. Zik 2 firmware does not report"
-                                + " individual band values.";
+                              + " individual band values.";
                   render(true);
                 });
           } catch (Exception ex) {
@@ -1353,8 +1391,23 @@ public final class MainActivity extends Activity {
         });
   }
 
+  private String sessionDiagnostics() {
+    StringBuilder result = new StringBuilder();
+    if (readsChecked)
+      result
+          .append("Headset readings: ")
+          .append(readableCount())
+          .append('/')
+          .append(expectedReads())
+          .append('\n');
+    if (!firstReadFailure.isEmpty())
+      result.append("First failed reading: ").append(firstReadFailure).append('\n');
+    if (recoveryAttempted) result.append("Tried original client protocol version 1.71.\n");
+    return result.append(transport.diagnostics()).toString();
+  }
+
   private void details() {
-    String lines = transport == null ? lastTrace : transport.diagnostics();
+    String lines = transport == null ? lastTrace : sessionDiagnostics();
     String report =
         "Zik 2 Control "
             + releaseName
@@ -1543,6 +1596,7 @@ public final class MainActivity extends Activity {
               () -> {
                 if (success.equals(feedback)) lastProfileAction = feedback;
                 Toast.makeText(this, feedback, Toast.LENGTH_LONG).show();
+                busy = false;
                 if (linkLost()) lost(feedback);
                 else {
                   stagedRadius = -1;

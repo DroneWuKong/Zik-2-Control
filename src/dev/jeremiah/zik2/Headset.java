@@ -203,6 +203,11 @@ public final class Headset {
     return FEATURES;
   }
 
+  /** The stock 1.91 app sends its app_version_name resource over the control channel. */
+  void announceClientVersion() throws IOException {
+    link.set("/api/appli_version/set", "1.71");
+  }
+
   public String battery() throws IOException {
     Map<String, String> data = link.get("/api/system/battery/get", "battery");
     String state = data.get("state");

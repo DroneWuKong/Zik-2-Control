@@ -17,7 +17,6 @@ import javax.xml.parsers.ParserConfigurationException;
 import org.w3c.dom.Element;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.DefaultHandler;
@@ -32,6 +31,7 @@ public final class ZikProtocol {
   private static final int DATA = 0x80;
   private static final int HEADER_SIZE = 3;
   private static final int XML_HEADER_SIZE = 4;
+  private static final int MAX_ELEMENT_DEPTH = 32;
 
   /** The peer delivered a complete matching answer and explicitly rejected the command. */
   static final class Rejected extends IOException {
@@ -68,8 +68,7 @@ public final class ZikProtocol {
   /** Returns the attributes of a named element from the matching GET answer. */
   public synchronized Map<String, String> get(String endpoint, String xmlTag) throws IOException {
     Element answer = request(endpoint, "get", null);
-    NodeList elements = answer.getElementsByTagName(xmlTag);
-    Element element = xmlTag.equals(answer.getTagName()) ? answer : (Element) elements.item(0);
+    Element element = xmlTag.equals(answer.getTagName()) ? answer : firstField(answer, xmlTag, 0);
     if (element == null)
       throw new IOException("Zik reply is missing " + xmlTag + " for " + endpoint);
 
@@ -116,12 +115,8 @@ public final class ZikProtocol {
       if (frame.type != DATA) throw new IOException("Unexpected Zik frame type " + frame.type);
       byte[] xmlBytes = xmlFragments.add(frame.payload);
       if (xmlBytes == null) continue;
-      Element reply = readXml(xmlBytes);
-      if (!"answer".equals(reply.getTagName())) continue;
-      String replyPath = reply.getAttribute("path");
-      int queryStart = replyPath.indexOf('?');
-      if (queryStart >= 0) replyPath = replyPath.substring(0, queryStart);
-      if (!(path.equals(replyPath) || base.equals(replyPath))) continue;
+      Element reply = matchingAnswer(readXml(xmlBytes), path, base, 0);
+      if (reply == null) continue;
       if (reply.hasAttribute("error")) {
         String error = reply.getAttribute("error");
         if (!"false".equalsIgnoreCase(error) && !"0".equals(error)) {
@@ -130,6 +125,48 @@ public final class ZikProtocol {
       }
       return reply;
     }
+  }
+
+  // The original Zik client inspected start tags inside an XML envelope. An
+  // unrelated answer or a notification owns its children and cannot supply a
+  // value for the current command.
+  private static Element matchingAnswer(Element node, String path, String base, int depth)
+      throws IOException {
+    if (depth > MAX_ELEMENT_DEPTH) throw new IOException("Zik XML nesting exceeds limit");
+    String name = node.getTagName();
+    if ("notify".equals(name)) return null;
+    if ("answer".equals(name)) {
+      String replyPath = node.getAttribute("path");
+      int query = replyPath.indexOf('?');
+      if (query >= 0) replyPath = replyPath.substring(0, query);
+      if (!(path.equals(replyPath) || base.equals(replyPath))) return null;
+      if (firstField(node, "answer", 0) != null) throw new IOException("Ambiguous Zik answers");
+      return node;
+    }
+    Element match = null;
+    for (Node child = node.getFirstChild(); child != null; child = child.getNextSibling()) {
+      if (!(child instanceof Element)) continue;
+      Element answer = matchingAnswer((Element) child, path, base, depth + 1);
+      if (answer == null) continue;
+      if (match != null) throw new IOException("Ambiguous Zik answers");
+      match = answer;
+    }
+    return match;
+  }
+
+  private static Element firstField(Element parent, String tag, int depth) throws IOException {
+    if (depth > MAX_ELEMENT_DEPTH) throw new IOException("Zik XML nesting exceeds limit");
+    for (Node child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
+      if (!(child instanceof Element)) continue;
+      Element field = (Element) child;
+      String name = field.getTagName();
+      if ("notify".equals(name) || "push".equals(name)) continue;
+      if (tag.equals(name)) return field;
+      if ("answer".equals(name)) continue;
+      Element nested = firstField(field, tag, depth + 1);
+      if (nested != null) return nested;
+    }
+    return null;
   }
 
   private void writeFrame(int type, byte[] payload) throws IOException {
@@ -160,6 +197,15 @@ public final class ZikProtocol {
     private int total;
 
     byte[] add(byte[] frame) throws IOException {
+      // A definite continuation of a multipart message has priority. A direct XML
+      // document uses only the outer RFCOMM length/type framing. Keep scanning
+      // strictly at document start so a broken fragment cannot masquerade as a reply.
+      boolean continuation =
+          expected != 0
+              && frame.length >= 2
+              && (frame[0] & 255) == expected
+              && (frame[1] & 255) == total;
+      if (!continuation && startsWithXml(frame)) return frame;
       if (frame.length <= XML_HEADER_SIZE) throw new IOException("Missing Zik XML payload");
       // Zik 1.91's original parser takes the piece length from the outer
       // frame. The first two inner bytes identify this fragment and the total.
@@ -197,11 +243,56 @@ public final class ZikProtocol {
     }
   }
 
+  private static int utf8Start(byte[] bytes) {
+    return bytes.length >= 3
+            && bytes[0] == (byte) 0xef
+            && bytes[1] == (byte) 0xbb
+            && bytes[2] == (byte) 0xbf
+        ? 3
+        : 0;
+  }
+
+  private static boolean startsWithXml(byte[] bytes) {
+    int pos = utf8Start(bytes);
+    while (pos < bytes.length && xmlSpace(bytes[pos])) pos++;
+    if (pos >= bytes.length || bytes[pos] != '<') return false;
+    // A direct envelope may have its own root tag. Recognize a complete
+    // ASCII tag name at the start of the document, then let the XML parser
+    // check its syntax and the answer matcher check the command path.
+    int name = pos + 1;
+    if (name < bytes.length && nameStart(bytes[name])) {
+      for (int i = name + 1; i < bytes.length; i++) {
+        byte ch = bytes[i];
+        if (xmlSpace(ch) || ch == '/' || ch == '>') return true;
+        if (!(nameStart(ch) || ch == '-' || ch == '.' || ch >= '0' && ch <= '9')) return false;
+      }
+      return false;
+    }
+    for (String lead : XML_LEADS) {
+      if (bytes.length - pos < lead.length()) continue;
+      int index = 1;
+      while (index < lead.length() && bytes[pos + index] == lead.charAt(index)) index++;
+      if (index == lead.length()) return true;
+    }
+    return false;
+  }
+
+  private static boolean nameStart(byte ch) {
+    return ch == '_' || ch == ':' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z';
+  }
+
+  private static boolean xmlSpace(byte ch) {
+    return ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t';
+  }
+
+  private static final String[] XML_LEADS = {"<?xml", "<!--", "<!DOCTYPE"};
+
   private static Element readXml(byte[] payload) throws IOException {
     int end = payload.length;
     while (end > 0 && payload[end - 1] == 0) end--;
-    if (end == 0) throw new IOException("Missing Zik XML payload");
-    String xml = new String(payload, 0, end, StandardCharsets.UTF_8);
+    int start = utf8Start(payload);
+    if (end <= start) throw new IOException("Missing Zik XML payload");
+    String xml = new String(payload, start, end - start, StandardCharsets.UTF_8);
     if (xml.indexOf("<!DOCTYPE") >= 0) throw new IOException("Unexpected Zik XML document type");
     try {
       DocumentBuilder builder = DocumentBuilderFactory.newInstance().newDocumentBuilder();

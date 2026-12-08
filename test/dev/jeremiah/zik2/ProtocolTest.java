@@ -21,6 +21,8 @@ public final class ProtocolTest {
   public static void main(String[] args) throws Exception {
     readsAndWritesAcrossFragmentedFrames();
     deviceActionsHaveNoArgumentOrSetSuffix();
+    wrappedAnswersStayIsolated();
+    directXmlAndUtf8Marker();
     assemblesMultipartMessages();
     malformedMultipartSequencesFail();
     errorsDoNotConfirmWrites();
@@ -95,6 +97,79 @@ public final class ProtocolTest {
     expectIo(null, () -> opened(ACK).action(travel + "/enable"));
   }
 
+  private static void wrappedAnswersStayIsolated() throws Exception {
+    String rejected = "<answer path='" + NOISE + "/set' error='unsupported'/>";
+    String pretend = "<answer path='" + BATTERY + "/get'><battery percent='1'/></answer>";
+    String unrelated = "<answer path='" + NOISE + "/get'>" + pretend + "</answer>";
+    String notification = "<notify path='" + BATTERY + "/get'>" + pretend + "</notify>";
+    String matching =
+        "<answer path='"
+            + BATTERY
+            + "/get?sequence=2'><system>"
+            + "<notify><battery percent='0'/></notify><battery percent='74'/></system></answer>";
+    ZikProtocol single = opened(xml("<envelope>" + BATTERY_OK + "</envelope>"));
+    check("74".equals(single.get(BATTERY, "battery").get("percent")), "single enveloped answer");
+    ZikProtocol session =
+        opened(
+            join(
+                xml("<envelope>" + unrelated + notification + "</envelope>"),
+                xml("<push>" + notification + "<result>" + matching + "</result></push>"),
+                frame(("<envelope>" + rejected + "</envelope>").getBytes(StandardCharsets.UTF_8)),
+                xml("<envelope>" + matching + BATTERY_OK + "</envelope>"),
+                xml("<answer path='" + NOISE + "/set'>" + rejected + "</answer>"),
+                xml(BATTERY_OK)));
+    check("74".equals(session.get(BATTERY, "battery").get("percent")), "wrapped matching answer");
+    expectIo("rejected", () -> session.set(NOISE, "anc&value=2"));
+    expectIo("Ambiguous", () -> session.get(BATTERY, "battery"));
+    expectIo("Ambiguous", () -> session.set(NOISE, "anc&value=2"));
+    check("74".equals(session.get(BATTERY, "battery").get("percent")), "stream stays usable");
+    String deeplyNested = BATTERY_OK;
+    for (int i = 0; i < 33; i++) deeplyNested = "<wrapper>" + deeplyNested + "</wrapper>";
+    ZikProtocol deep = opened(xml(deeplyNested));
+    expectIo("nesting exceeds limit", () -> deep.get(BATTERY, "battery"));
+  }
+
+  private static void directXmlAndUtf8Marker() throws Exception {
+    String meta = "/api/audio/track/metadata/get";
+    // Structure preserved from assets/1.xml in the original Android application.
+    String metadata =
+        "<?xml version='1.0' encoding='UTF-8'?><answer path='"
+            + meta
+            + "'><audio><track><metadata playing='true' title=' ' artist='' album=''"
+            + " genre=''/></track></audio></answer>";
+    byte[] raw = frame(("\ufeff" + metadata).getBytes(StandardCharsets.UTF_8));
+    ZikProtocol session =
+        opened(
+            join(
+                frame("<x/>".getBytes(StandardCharsets.UTF_8)),
+                frame(
+                    "  \r\n<notify path='/api/system/battery/get'/>"
+                        .getBytes(StandardCharsets.UTF_8)),
+                frame(("<answer path='" + NOISE + "/get'/>").getBytes(StandardCharsets.UTF_8)),
+                raw,
+                xml("\ufeff" + BATTERY_OK),
+                frame(
+                    ("<answer path='" + NOISE + "/set' error='unsupported'/>")
+                        .getBytes(StandardCharsets.UTF_8)),
+                frame(BATTERY_OK.getBytes(StandardCharsets.UTF_8))));
+    check("true".equals(session.get(meta, "metadata").get("playing")), "direct XML with UTF-8 BOM");
+    check("74".equals(session.get(BATTERY, "battery").get("percent")), "wrapped UTF-8 BOM");
+    expectIo("rejected", () -> session.set(NOISE, "anc&value=2"));
+    check(
+        "74".equals(session.get(BATTERY, "battery").get("percent")),
+        "direct XML after peer rejection");
+    expectIo(
+        "document type",
+        () ->
+            opened(frame(("\ufeff<!DOCTYPE answer><answer/>").getBytes(StandardCharsets.UTF_8)))
+                .get(BATTERY, "battery"));
+    expectIo(
+        "fragment sequence",
+        () ->
+            opened(frame(("xx<?xml version='1.0'?>" + BATTERY_OK).getBytes(StandardCharsets.UTF_8)))
+                .get(BATTERY, "battery"));
+  }
+
   private static void assemblesMultipartMessages() throws Exception {
     byte[] notification =
         "<notify path='/api/system/battery/get'/>".getBytes(StandardCharsets.UTF_8);
@@ -109,6 +184,7 @@ public final class ProtocolTest {
             part(2, 2, Arrays.copyOfRange(notification, 8, notification.length)),
             part(1, 3, Arrays.copyOfRange(content, 0, split)),
             xml("<notify path='/api/audio/noise_control/get'/>"),
+            frame("<notify path='/api/system/battery/get'/>".getBytes(StandardCharsets.UTF_8)),
             ACK,
             part(2, 3, Arrays.copyOfRange(content, split, split + 1)),
             part(3, 3, Arrays.copyOfRange(content, split + 1, content.length)));

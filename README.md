@@ -2,9 +2,29 @@
 
 This independent Android app controls the Parrot Zik 2.0 over Bluetooth Classic. It targets the Galaxy S25 and supports Android 12 and newer. It uses Android’s Bluetooth stack, requires the Nearby devices permission, and has no Internet permission or bundled native libraries.
 
-## Update to 0.9.0
+## Update to 0.9.1
 
-Open the 0.9.0 APK on the Galaxy S25 and choose **Update**. The package and signing certificate match the previous releases. The update retains locally stored profiles and EQ drafts. Check the version below **Zik 2 Control** on the opening screen.
+Open the 0.9.1 APK on the Galaxy S25 and choose **Update**. The package and signing certificate match the previous releases. The update retains locally stored profiles and EQ drafts. Check the version below **Zik 2 Control** on the opening screen.
+
+### When the phone plays through its speaker
+
+On the opening screen or in **Sound** or **Headset**, tap **Check media output**. The panel shows Android’s media volume and the Bluetooth audio outputs it currently lists. **Play quiet test tone** plays a brief tone through this app’s media stream and reports where Android routed that tone. Other apps can have their own output selection. You can run this check with the Zik control session disconnected.
+
+On a Galaxy S25, while audio is playing, swipe down from the top right, open **Media output** and select the Zik. If the selection stays on **This phone**, disconnect the control app, open **Settings → Connections → Bluetooth**, tap the gear beside the paired Zik, and check **Audio**. Reconnect from Bluetooth settings and play a local video with the control app closed. The Zik 2 manual specifies one source device at a time.
+
+[Samsung media output instructions](https://www.samsung.com/us/support/answer/ANS10001355/) · [Samsung Bluetooth audio troubleshooting](https://www.samsung.com/us/support/troubleshoot/TSG10004679/) · [Parrot Zik 2 user guide, page 14](https://www.parrot.com/assets/s3fs-public/2021-09/zik-2_user-guide_uk.pdf)
+
+### When the headset connects and settings stay unavailable
+
+The owner’s 0.9.0 screenshot shows a completed control handshake, unavailable battery and 13 failed readings. The text “V2.01” appears in the advertised Bluetooth name. A firmware read from that session remains unconfirmed.
+
+0.9.1 labels the control session **Checking**, **No data**, **Partial** or **Connected** according to results from the battery, firmware and 12 settings checks. **Retry reads** repeats the checks on the open connection. If all checks fail on an open link, the app tries the original app's client-version announcement once per session and repeats the reads. This command announces client compatibility. It does not select a phone media output or modify headset sound settings.
+
+The original 1.91 Android client scans XML elements for answers within a surrounding document and uses **1.71** as its application protocol version. The 0.9.0 parser accepted an answer only at the document root. Old and new parsers were compared on a wrapped, path-matched reply. The newer one also handles a direct XML frame and the original four-byte-prefixed frames, including multipart replies. The specific replies from the owner’s failing session have not been captured.
+
+**Connection details → Copy** retains the first failed exchange alongside recent ones, including the operation, failure category, received byte count and basic frame structure. Headset names, addresses, track metadata, command arguments and XML contents are omitted from the exchange history.
+
+## Changes through 0.9.0
 
 | Version | Addition |
 | --- | --- |
@@ -77,9 +97,11 @@ The owner reported that 0.1.0 worked with their Galaxy S25 and Zik 2.0. 0.9.0 wa
 
 ## Release verification
 
+The 0.9.1 APK has version code 10 and SHA-256 `6d63587394a04dbc0275fc22d685664a466388a035da8fe330be7395c6e7346c`. Signature scheme v3, archive integrity, package identity, signer continuity from 0.9.0 and alignment were checked. Nine JVM suites cover the protocol and model. Android 15 framework tests exercise the diagnostic screens, the optional tone and its cancellation, and retrying an unreadable session. Physical S25 playback and settings readback still require an on-device observation.
+
 The 0.9.0 APK has package ID `dev.jeremiah.zik2`, version code 9 and SHA-256 `07739721976a4f40b3b2f8fff67d0028085577d87e45e981f2dae3e4f6d9edda`. Versions 0.4.0 through 0.8.0 were built and signed individually. Package and certificate checks passed for the full upgrade chain and for direct updates from 0.1.0, 0.2.0 and 0.3.0. The only manifest permission is `android.permission.BLUETOOTH_CONNECT`.
 
-Eight JVM suites cover protocol framing, feature writes and readback, five-band tuning, wheel calibration, preset bypass, track matching, headset tools and Concert Hall. Android 15 simulation exercised the Activity, foreground lifecycle, actual document-provider streams, demo controls, profile recall and large type. The simulation entry point is **Try demo**. The hardware boundary is `Headset.Link`: physical sessions use `BluetoothLink` and demo sessions use `DemoLink`.
+The eight JVM suites shipped with 0.9.0 cover protocol framing, feature writes and readback, five-band tuning, wheel calibration, preset bypass, track matching, headset tools and Concert Hall. Android 15 simulation exercised the Activity, foreground lifecycle, actual document-provider streams, demo controls, profile recall and large type. The simulation entry point is **Try demo**. The hardware boundary is `Headset.Link`: physical sessions use `BluetoothLink` and demo sessions use `DemoLink`.
 
 ## Build and test
 
@@ -94,6 +116,8 @@ Run `bash test.sh` for the Java protocol and model suites. The `android-test` di
 | Hardware connection, timeouts, diagnostics | `BluetoothLink.java` |
 | Framing, multipart XML and response matching | `ZikProtocol.java` |
 | Settings, command arguments and readback | `Headset.java` |
+| Settings refresh and single compatibility retry | `HeadsetReadout.java` |
+| Android media inventory and opt-in tone route | `MediaOutputUi.java` and `MediaRouteProbe.java` |
 | Hardware-free settings implementation | `DemoLink.java` |
 | Five-band editing and argument validation | `ParametricEditor.java` and `Parametric.java` |
 
