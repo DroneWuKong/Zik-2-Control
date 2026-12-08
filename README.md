@@ -1,6 +1,6 @@
-# Internal 0.7.0 milestone
+# Internal 0.8.0 milestone
 
-Headset device tools. Includes the earlier milestones from this series.
+Interactive Concert Hall soundstage. Includes the earlier milestones from this series.
 
 # Zik 2 Control for Android
 

@@ -42,6 +42,8 @@ public final class MainActivity extends Activity {
   private int stagedRadius = -1, stagedAngle;
   private int previewRadius, previewAngle;
   private ConsoleArt.Dial batteryDial;
+  private boolean showStage;
+  private final Map<String,String> stageDraft = new HashMap<>();
   private final ExecutorService io = Executors.newSingleThreadExecutor();
   private final Map<String, String> values = new HashMap<>(), errors = new HashMap<>();
   private LinearLayout root, body;
@@ -115,6 +117,8 @@ public final class MainActivity extends Activity {
 
   private void endSession() {
     generation++;
+    stageDraft.clear();
+    showStage = false;
     if (rules != null) { rules.close(); rules = null; }
     main.removeCallbacks(batteryTick);
     batteryPollInFlight = false;
@@ -163,7 +167,7 @@ public final class MainActivity extends Activity {
   private void createSessionTools(Headset.Link link) {
     inspector = new HeadsetInspector(link);
     rules = new SmartRulesController(this, demo, demo ? "demo" : deviceKey, link, io, profiles(),
-        () -> !busy && !batteryPollInFlight && stagedRadius < 0 && hasWindowFocus(),
+        () -> !busy && !batteryPollInFlight && stagedRadius < 0 && stageDraft.isEmpty() && hasWindowFocus(),
         this::applyProfile, () -> { if ("Profiles".equals(tab)) render(true); });
     if (foreground) rules.resume();
   }
@@ -534,6 +538,7 @@ public final class MainActivity extends Activity {
                 () -> {
                   values.put(f.id, actual);
                   if ("thumb".equals(f.id)) stagedRadius = -1;
+                  if (f.id.startsWith("concert_")) stageDraft.clear();
                   errors.remove(f.id);
                   busy = false;
                   if (!choice.id.equals(actual))
@@ -785,8 +790,26 @@ public final class MainActivity extends Activity {
   }
 
   private void drawSound() {
-    int[] initial = wheelPosition();
-    body.addView(
+    LinearLayout pages = row(body);
+    for (String label : new String[]{"Wheel", "Soundstage"}) {
+      boolean stage = label.equals("Soundstage");
+      Button b = makeButton(label, stage == showStage, () -> { showStage = stage; render(false); });
+      b.setSelected(stage == showStage);
+      if (stage) gap(pages, 6);
+      pages.addView(b, new LinearLayout.LayoutParams(0,-2,1));
+    }
+    space(body, 9);
+    if (showStage) {
+      Map<String,String> display = new HashMap<>(values);
+      display.putAll(stageDraft);
+      body.addView(new SoundstagePanel(this, display, !busy, (room, angle, enabled) -> {
+        stageDraft.put(Soundstage.ROOM.id, room);
+        stageDraft.put(Soundstage.ANGLE.id, angle);
+        stageDraft.put(Soundstage.ENABLED.id, Boolean.toString(enabled));
+      }, this::applyStage));
+    } else {
+      int[] initial = wheelPosition();
+      body.addView(
         new SoundWheelView(
             this,
             initial[0],
@@ -798,6 +821,7 @@ public final class MainActivity extends Activity {
               stagedAngle = a;
             },
             this::applyWheel));
+    }
     space(body, 12);
     drawQuickControls(body);
     sectionTitle(body, "Equalizer", "eq");
@@ -827,6 +851,36 @@ public final class MainActivity extends Activity {
     featureRow(noise, "noise_enabled");
   }
 
+  private void applyStage(String room, String angle, boolean enabled) {
+    final Headset model = headset;
+    if (busy || model == null) return;
+    manualChange();
+    int gen = generation;
+    busy = true;
+    status = "Applying soundstage…";
+    render(true);
+    io.execute(() -> {
+      try {
+        Map<String,String> actual = Soundstage.apply(model, room, angle, enabled);
+        post(gen, () -> {
+          values.putAll(actual);
+          for(String id : actual.keySet()) errors.remove(id);
+          stageDraft.clear(); busy = false;
+          status = demo ? "Demo soundstage applied." : "Headset confirmed the soundstage.";
+          render(true);
+        });
+      } catch (Exception ex) {
+        post(gen, () -> {
+          if(linkLost()) { lost(message(ex)); return; }
+          busy = false;
+          for(Headset.Feature f : new Headset.Feature[]{Soundstage.ROOM,Soundstage.ANGLE,Soundstage.ENABLED})
+            values.remove(f.id);
+          status = "Soundstage change was not fully confirmed. " + message(ex);
+          render(true);
+        });
+      }
+    });
+  }
   private int[] wheelPosition() {
     if (stagedRadius >= 0) return new int[] {stagedRadius, stagedAngle};
     int[] current = ThumbWheel.parse(values.get("thumb"));
@@ -1279,6 +1333,7 @@ public final class MainActivity extends Activity {
                 if (linkLost()) lost(feedback);
                 else {
                   stagedRadius = -1;
+                  stageDraft.clear();
                   refresh();
                 }
               });
