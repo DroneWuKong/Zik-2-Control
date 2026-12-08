@@ -12,6 +12,10 @@ public final class Headset {
     Map<String, String> get(String endpoint, String tag) throws IOException;
 
     void set(String endpoint, String argument) throws IOException;
+
+    default void action(String endpoint) throws IOException {
+      throw new IOException("This connection does not support device actions");
+    }
   }
 
   public static final class Choice {
@@ -269,6 +273,10 @@ public final class Headset {
           feature.label + " read back as " + actual + " after requesting " + choice.label);
     }
     return actual;
+  }
+
+  public void setParametricCurve(String argument) throws IOException {
+    link.set(Parametric.ENDPOINT, Parametric.encode(Parametric.rows(argument)));
   }
 
   public String readThumb() throws IOException {

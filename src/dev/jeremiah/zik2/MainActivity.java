@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
   private Typeface headingFont;
   private String releaseName;
   private HeadsetInspector inspector;
+  private SmartRulesController rules;
   private int stagedRadius = -1, stagedAngle;
   private int previewRadius, previewAngle;
   private ConsoleArt.Dial batteryDial;
@@ -93,12 +94,14 @@ public final class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     foreground = true;
+    if (rules != null) rules.resume();
     scheduleBatteryPoll();
   }
 
   @Override
   protected void onPause() {
     foreground = false;
+    if (rules != null) rules.pause();
     main.removeCallbacks(batteryTick);
     super.onPause();
   }
@@ -112,6 +115,7 @@ public final class MainActivity extends Activity {
 
   private void endSession() {
     generation++;
+    if (rules != null) { rules.close(); rules = null; }
     main.removeCallbacks(batteryTick);
     batteryPollInFlight = false;
     lastBatteryRead = 0L;
@@ -148,12 +152,24 @@ public final class MainActivity extends Activity {
     deviceName = "Parrot Zik 2.0";
     DemoLink link = new DemoLink();
     headset = new Headset(link);
-    inspector = new HeadsetInspector(link);
+    createSessionTools(link);
     if (previewRadius > 0) {
       stagedRadius = previewRadius;
       stagedAngle = previewAngle;
     }
     refresh();
+  }
+
+  private void createSessionTools(Headset.Link link) {
+    inspector = new HeadsetInspector(link);
+    rules = new SmartRulesController(this, demo, demo ? "demo" : deviceKey, link, io, profiles(),
+        () -> !busy && !batteryPollInFlight && stagedRadius < 0 && hasWindowFocus(),
+        this::applyProfile, () -> { if ("Profiles".equals(tab)) render(true); });
+    if (foreground) rules.resume();
+  }
+
+  private void manualChange() {
+    if (rules != null) rules.manualChange();
   }
 
   private SharedPreferences connectionPrefs() {
@@ -280,7 +296,7 @@ public final class MainActivity extends Activity {
                 gen,
                 () -> {
                   headset = model;
-                  inspector = new HeadsetInspector(link);
+                  createSessionTools(link);
                   connectionPrefs()
                       .edit()
                       .putString("address", deviceKey)
@@ -438,6 +454,7 @@ public final class MainActivity extends Activity {
   }
 
   private void applyQuickNoise(String requested) {
+    manualChange();
     final Headset model = headset;
     if (busy || model == null) return;
     final int gen = generation;
@@ -502,6 +519,7 @@ public final class MainActivity extends Activity {
   }
 
   private void apply(Headset.Feature f, Headset.Choice choice) {
+    manualChange();
     final int gen = generation;
     final Headset model = headset;
     busy = true;
@@ -816,6 +834,7 @@ public final class MainActivity extends Activity {
   }
 
   private void applyWheel(int radius, int angle) {
+    manualChange();
     final Headset model = headset;
     if (busy || model == null) return;
     final int gen = generation;
@@ -861,6 +880,7 @@ public final class MainActivity extends Activity {
   }
 
   private void comparePreset(Boolean requested) {
+    if (requested != null) manualChange();
     final HeadsetInspector reader = inspector;
     if (reader == null || busy) return;
     final int gen = generation;
@@ -1025,6 +1045,7 @@ public final class MainActivity extends Activity {
   }
 
   private void applyParametric(String argument) {
+    manualChange();
     if (busy || headset == null) return;
     if (demo) {
       status = "Demo curve applied locally.";
@@ -1109,6 +1130,10 @@ public final class MainActivity extends Activity {
     space(options, 5);
     Button save = button(options, "Save current settings", true, this::saveProfile);
     save.setEnabled(!busy && !values.isEmpty());
+    if (rules != null) {
+      sectionTitle(body, "Automatic tuning", "eq");
+      setting(surface(body, CARD, 0), "Track rules", rules.summary(), rules::open).setEnabled(!busy);
+    }
     List<String> names = new ArrayList<>(profiles().getAll().keySet());
     Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
     if (!names.isEmpty()) {
@@ -1182,7 +1207,7 @@ public final class MainActivity extends Activity {
             demo
                 ? "Apply the saved settings to the demo headset?"
                 : "Apply these saved settings to the connected headphones?")
-        .setPositiveButton("Apply", (d, w) -> applyProfile(name))
+        .setPositiveButton("Apply", (d, w) -> { manualChange(); applyProfile(name); })
         .setNegativeButton("Cancel", null)
         .setNeutralButton(
             "Delete",
@@ -1201,6 +1226,7 @@ public final class MainActivity extends Activity {
   }
 
   private void applyProfile(String n) {
+    if (busy || headset == null || !profiles().contains(n)) return;
     final JSONObject cfg;
     try {
       cfg = new JSONObject(profiles().getString(n, "{}"));

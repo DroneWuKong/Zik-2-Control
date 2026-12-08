@@ -13,6 +13,88 @@ final class HeadsetInspector {
     this.link = link;
   }
 
+  String friendlyName() throws IOException {
+    String name = link.get("/api/bluetooth/friendlyname/get", "bluetooth").get("friendlyname");
+    if (name == null) throw new IOException("The headphones omitted their name");
+    return name;
+  }
+
+  static String checkedName(String input) {
+    if (input == null || input.trim().isEmpty() || input.length() > 35) {
+      throw new IllegalArgumentException("Enter a name between 1 and 35 characters");
+    }
+    for (int i = 0; i < input.length(); ) {
+      int c = input.codePointAt(i);
+      // The 1.91 client transmits the argument as literal UTF-8. Query metacharacters
+      // cannot be escaped reliably on the Zik 2. Keep spaces and printable Unicode.
+      if (Character.isISOControl(c)
+          || c >= 0xd800 && c <= 0xdfff
+          || c == '&'
+          || c == '?'
+          || c == '%'
+          || c == '#') {
+        throw new IllegalArgumentException("Use a name without control characters or &, ?, % or #");
+      }
+      i += Character.charCount(c);
+    }
+    return input;
+  }
+
+  String rename(String name) throws IOException {
+    String valid = checkedName(name);
+    link.set("/api/bluetooth/friendlyname/set", valid);
+    String actual = friendlyName();
+    if (!valid.equals(actual))
+      throw new IOException("The headphones returned a different name: " + actual);
+    return actual;
+  }
+
+  String voicePack() throws IOException {
+    String pack = link.get("/api/software/version/get", "software").get("tts");
+    if (pack == null || pack.trim().isEmpty()) return "";
+    return pack.trim();
+  }
+
+  static boolean installedVoice(String pack) {
+    return pack != null
+        && !pack.trim().isEmpty()
+        && !"none".equalsIgnoreCase(pack)
+        && !"unknown".equalsIgnoreCase(pack);
+  }
+
+  boolean callerAnnouncements() throws IOException {
+    return enabled("/api/software/tts/get", "tts");
+  }
+
+  boolean setCallerAnnouncements(boolean requested) throws IOException {
+    if (requested && !installedVoice(voicePack())) {
+      throw new IOException("A caller voice language pack must be installed on these headphones");
+    }
+    link.action("/api/software/tts/" + (requested ? "enable" : "disable"));
+    boolean actual = callerAnnouncements();
+    if (actual != requested)
+      throw new IOException("The headphones returned a different caller announcement setting");
+    return actual;
+  }
+
+  boolean travelMode() throws IOException {
+    return enabled("/api/flight_mode/get", "flight_mode");
+  }
+
+  void setTravelMode(boolean requested) throws IOException {
+    link.action("/api/flight_mode/" + (requested ? "enable" : "disable"));
+    // Enabling stops the Bluetooth link. Only the original command acknowledgement
+    // can establish receipt before transport closes. Never infer success from EOF.
+    if (!requested && travelMode()) throw new IOException("Travel mode is still enabled");
+  }
+
+  private boolean enabled(String endpoint, String tag) throws IOException {
+    String value = link.get(endpoint, tag).get("enabled");
+    if ("true".equalsIgnoreCase(value)) return true;
+    if ("false".equalsIgnoreCase(value)) return false;
+    throw new IOException("The headphones did not report a recognized " + tag + " state");
+  }
+
   boolean readPresetBypass() throws IOException {
     String value = link.get("/api/audio/preset/bypass/get", "preset").get("bypass");
     if (value == null || value.trim().isEmpty()) {

@@ -27,6 +27,8 @@ public final class DemoLink implements Headset.Link {
     values.put("auto_power_off.value", "15");
     values.put("metadata.title", "Studio demo");
     values.put("metadata.artist", "Zik 2 Control");
+    values.put("metadata.album", "Sound studio");
+    values.put("metadata.genre", "Instrumental");
     values.put("metadata.playing", "true");
     values.put("source.type", "a2dp");
     values.put("preset.id", "7");
@@ -35,6 +37,16 @@ public final class DemoLink implements Headset.Link {
     values.put("battery.percent", "72");
     values.put("battery.state", "in_use");
     values.put("software.sip6", "2.05");
+    values.put("software.tts", "en-GB");
+    values.put("bluetooth.friendlyname", "Parrot Zik 2.0");
+    values.put("tts.enabled", "false");
+    values.put("flight_mode.enabled", "false");
+  }
+
+  /** Change the simulated track on the same serial worker used by headset reads. */
+  void setDemoTrack(Map<String, String> track) {
+    for (String key : new String[] {"title", "artist", "album", "genre", "playing"})
+      values.put("metadata." + key, track.get(key));
   }
 
   @Override
@@ -66,9 +78,21 @@ public final class DemoLink implements Headset.Link {
         expected = "battery";
         keys = new String[] {"percent", "state"};
         break;
+      case "/api/bluetooth/friendlyname/get":
+        expected = "bluetooth";
+        keys = new String[] {"friendlyname"};
+        break;
+      case "/api/software/tts/get":
+        expected = "tts";
+        keys = new String[] {"enabled"};
+        break;
+      case "/api/flight_mode/get":
+        expected = "flight_mode";
+        keys = new String[] {"enabled"};
+        break;
       case "/api/software/version/get":
         expected = "software";
-        keys = new String[] {"sip6"};
+        keys = new String[] {"sip6", "tts"};
         break;
       case "/api/audio/noise_control/phone_mode/get":
         expected = "noise_control";
@@ -107,6 +131,12 @@ public final class DemoLink implements Headset.Link {
   @Override
   public void set(String endpoint, String argument) throws IOException {
     switch (endpoint) {
+      case Parametric.ENDPOINT:
+        values.put("parametric.draft", Parametric.encode(Parametric.rows(argument)));
+        break;
+      case "/api/bluetooth/friendlyname/set":
+        values.put("bluetooth.friendlyname", HeadsetInspector.checkedName(argument));
+        break;
       case "/api/audio/preset/bypass/set":
         if (!"true".equals(argument) && !"false".equals(argument)) {
           throw new IOException("Expected a boolean preset bypass state");
@@ -164,6 +194,26 @@ public final class DemoLink implements Headset.Link {
         if (!Arrays.asList("true", "false").contains(argument))
           throw new IOException("Expected switch state");
         values.put(toggleTag(endpoint, "/set") + ".enabled", argument);
+    }
+  }
+
+  @Override
+  public void action(String endpoint) throws IOException {
+    switch (endpoint) {
+      case "/api/software/tts/enable":
+        values.put("tts.enabled", "true");
+        return;
+      case "/api/software/tts/disable":
+        values.put("tts.enabled", "false");
+        return;
+      case "/api/flight_mode/enable":
+        values.put("flight_mode.enabled", "true");
+        return;
+      case "/api/flight_mode/disable":
+        values.put("flight_mode.enabled", "false");
+        return;
+      default:
+        throw new IOException("Unknown device action");
     }
   }
 

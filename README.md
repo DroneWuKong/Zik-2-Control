@@ -1,3 +1,7 @@
+# Internal 0.4.0 milestone
+
+Local smart rules. Includes the earlier milestones from this series.
+
 # Zik 2 Control for Android
 
 This independent Android app controls the Parrot Zik 2.0 over Bluetooth Classic. It targets the Galaxy S25 and supports Android 12 and newer. It uses Android’s Bluetooth stack, requires the Nearby devices permission, and has no Internet permission or bundled native libraries.
