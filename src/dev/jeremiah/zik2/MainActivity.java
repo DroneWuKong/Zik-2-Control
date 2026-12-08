@@ -1047,25 +1047,20 @@ public final class MainActivity extends Activity {
   private void applyParametric(String argument) {
     manualChange();
     if (busy || headset == null) return;
-    if (demo) {
-      status = "Demo curve applied locally.";
-      render(true);
-      return;
-    }
     final int gen = generation;
-    final BluetoothLink link = transport;
+    final Headset model = headset;
     busy = true;
     status = "Sending the five-band curve…";
     render(true);
     io.execute(
         () -> {
           try {
-            link.set(Parametric.ENDPOINT, argument);
+            model.setParametricCurve(argument);
             post(
                 gen,
                 () -> {
                   busy = false;
-                  status =
+                  status = demo ? "Demo curve applied locally." :
                       "The headset accepted the curve. Zik 2 firmware does not report individual"
                           + " band values.";
                   render(true);
@@ -1164,40 +1159,7 @@ public final class MainActivity extends Activity {
     } catch (JSONException ex) {
       return;
     }
-    if (params.length() == 0) {
-      Toast.makeText(this, "Read the sound settings first", Toast.LENGTH_SHORT).show();
-      return;
-    }
-    EditText input = new EditText(this);
-    input.setTextColor(INK);
-    input.setHintTextColor(MUTED);
-    input.setSingleLine(true);
-    input.setHint("Profile name");
-    input.setMaxLines(1);
-    dialog()
-        .setTitle("Save sound profile")
-        .setMessage(params.length() + " recognized sound settings will be saved.")
-        .setView(input)
-        .setPositiveButton(
-            "Save",
-            (d, w) -> {
-              String n = input.getText().toString().trim();
-              if (n.isEmpty()) return;
-              Runnable commit =
-                  () -> {
-                    profiles().edit().putString(n, params.toString()).apply();
-                    render(true);
-                  };
-              if (profiles().contains(n))
-                dialog()
-                    .setTitle("Replace “" + n + "”?")
-                    .setPositiveButton("Replace", (dd, ww) -> commit.run())
-                    .setNegativeButton("Cancel", null)
-                    .show();
-              else commit.run();
-            })
-        .setNegativeButton("Cancel", null)
-        .show();
+    ProducerProfiles.save(this, profiles(), params, demo, demo ? "demo" : deviceKey, () -> render(true));
   }
 
   private void profileActions(String name) {
@@ -1241,22 +1203,10 @@ public final class MainActivity extends Activity {
     io.execute(
         () -> {
           String result = "Profile applied";
-          int changed = 0;
           try {
-            // Apply parameters before their final enable flags, since firmware may enable an effect
-            // on edit.
-            List<Headset.Feature> ordered = new ArrayList<>(Headset.features());
-            ordered.sort(Comparator.comparing(f -> f.id.endsWith("_enabled")));
-            for (Headset.Feature f : ordered)
-              if (sound(f) && cfg.has(f.id)) {
-                Headset.Choice choice = Headset.choiceFor(f, cfg.optString(f.id));
-                if (choice == null) continue;
-                if (!choice.id.equals(model.apply(f, choice)))
-                  throw new IOException(f.label + " readback differs");
-                changed++;
-              }
+            ProducerProfiles.apply(cfg, model, model::setParametricCurve);
           } catch (Exception ex) {
-            result = changed + " settings confirmed before the profile stopped. " + message(ex);
+            result = message(ex);
           }
           final String feedback = result;
           post(
