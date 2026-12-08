@@ -5,11 +5,22 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
-/** In-memory, independent of Bluetooth. State is reset for each demo session. */
+/** In-memory control connection. A shared bank represents one simulated headset across reconnects. */
 public final class DemoLink implements Headset.Link {
   private final Map<String, String> values = new HashMap<String, String>();
+  private final PresetBank bank;
+
+  static final class PresetBank {
+    final Map<Integer, Map<String, String>> presets = new HashMap<>();
+    int current = 7, counter = 12, nextId = 8;
+  }
 
   public DemoLink() {
+    this(new PresetBank());
+  }
+
+  DemoLink(PresetBank bank) {
+    this.bank = bank;
     values.put("noise_control.enabled", "true");
     values.put("noise_control.type", "anc");
     values.put("noise_control.value", "1");
@@ -31,9 +42,9 @@ public final class DemoLink implements Headset.Link {
     values.put("metadata.genre", "Instrumental");
     values.put("metadata.playing", "true");
     values.put("source.type", "a2dp");
-    values.put("preset.id", "7");
+    values.put("preset.id", Integer.toString(bank.current));
     values.put("preset.bypass", "false");
-    values.put("preset.counter", "12");
+    values.put("preset.counter", Integer.toString(bank.counter));
     values.put("battery.percent", "72");
     values.put("battery.state", "in_use");
     values.put("software.sip6", "2.05");
@@ -43,6 +54,18 @@ public final class DemoLink implements Headset.Link {
     values.put("bluetooth.friendlyname", "Parrot Zik 2.0");
     values.put("tts.enabled", "false");
     values.put("flight_mode.enabled", "false");
+    values.put("parametric.draft", Parametric.FLAT);
+    if (bank.presets.isEmpty()) bank.presets.put(bank.current, presetValues());
+    values.putAll(bank.presets.get(bank.current));
+  }
+
+  private Map<String, String> presetValues() {
+    Map<String, String> saved = new HashMap<>();
+    for (String field : new String[] {"parametric.draft", "equalizer.enabled",
+        "sound_effect.enabled", "sound_effect.room_size", "sound_effect.angle"}) {
+      saved.put(field, values.get(field));
+    }
+    return saved;
   }
 
   /** Change the simulated track on the same serial worker used by headset reads. */
@@ -136,8 +159,26 @@ public final class DemoLink implements Headset.Link {
 
   @Override
   public void activatePreset(int id) throws IOException {
-    if (id != 7) throw new IOException("This preset is unavailable on the demo headset");
+    Map<String, String> stored = bank.presets.get(id);
+    if (stored == null) throw new IOException("This preset is unavailable on the demo headset");
+    bank.current = id;
+    values.putAll(stored);
     values.put("preset.id", Integer.toString(id));
+  }
+
+  @Override
+  public Map<String, String> saveNewPreset(String name) throws IOException {
+    OnboardPreset.query(name);
+    int id = bank.nextId++;
+    Map<String, String> state = presetValues();
+    state.put("preset.name", name);
+    bank.presets.put(id, state);
+    activatePreset(id);
+    values.put("preset.counter", Integer.toString(++bank.counter));
+    Map<String, String> reply = new HashMap<>();
+    reply.put("id", values.get("preset.id"));
+    reply.put("counter", values.get("preset.counter"));
+    return reply;
   }
 
   @Override

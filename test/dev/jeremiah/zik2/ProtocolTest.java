@@ -22,6 +22,7 @@ public final class ProtocolTest {
     readsAndWritesAcrossFragmentedFrames();
     deviceActionsHaveNoArgumentOrSetSuffix();
     presetActivationUsesTypedQueryAndExactPath();
+    presetCreationReturnsOnlyAnIdFromTheMatchingSave();
     wrappedAnswersStayIsolated();
     directXmlAndUtf8Marker();
     assemblesMultipartMessages();
@@ -126,6 +127,32 @@ public final class ProtocolTest {
                 request("GET /api/audio/preset/activate?id=9&enable=1"))),
         "exact activation frames");
     expectIo(null, () -> opened(ACK).activatePreset(1));
+  }
+
+  private static void presetCreationReturnsOnlyAnIdFromTheMatchingSave() throws Exception {
+    String path = "/api/audio/preset/save";
+    String payload =
+        "GET " + path + "?name=Reference 02&album=&link_album=0&artist=&link_artist=0"
+            + "&genre=&link_genre=0&song=&link_song=0";
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+    ZikProtocol protocol = new ZikProtocol(fragmented(join(ACK,
+        xml("<answer path='/api/audio/preset/current/get'><preset id='19'/></answer>"),
+        xml("<answer path='" + path + "?name=Earlier' error='true'/>"),
+        xml("<answer path='" + path + "?name=Earlier'><preset id='18'/></answer>"),
+        xml("<answer path='" + path + "?name=Reference 02&amp;link_album=0'><audio><preset id='21' counter='5'/></audio></answer>"))), output);
+    protocol.open();
+    expectIo(null, () -> protocol.saveNewPreset("Test&id=8"));
+    Map<String, String> reply = protocol.saveNewPreset("Reference 02");
+    check("21".equals(reply.get("id")) && "5".equals(reply.get("counter")), "assigned save ID and counter");
+    check(Arrays.equals(output.toByteArray(), join(new byte[] {0, 3, 0}, request(payload))),
+        "exact create-only query, no id field or retry");
+    for (String body : new String[] {"", "<preset id='3'/><preset id='8'/>",
+        "<notify><preset id='99'/></notify>"}) {
+      expectIo("one assigned preset", () -> opened(xml("<answer path='" + path + "'>" + body
+          + "</answer>")).saveNewPreset("test"));
+    }
+    expectIo("rejected", () -> opened(xml("<answer path='" + path + "' error='true'/>"))
+        .saveNewPreset("test"));
   }
 
   private static void wrappedAnswersStayIsolated() throws Exception {

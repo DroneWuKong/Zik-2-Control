@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src blob: data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Zik 2.05 · Firmware test bench</title>
+<style>
+:root { color-scheme:dark; font-family:"Barlow",Roboto,system-ui,sans-serif; color:#edf5f4; background:#101518; --line:#354249; --panel:#1b2328; --teal:#9fe7d5; --muted:#b2c4c6 }
+* { box-sizing:border-box }
+body { margin:0 }
+main { max-width:58rem; margin:auto; padding:clamp(18px,4vw,40px) }
+header { margin:0 0 1.25rem; border-bottom:1px solid var(--line); padding-bottom:1.15rem }
+header small { font-size:.86rem; color:var(--teal); font-weight:700 }
+h1 { margin:.32rem 0; font-size:clamp(1.9rem,5vw,3rem); letter-spacing:-.045em; line-height:1.07 }
+h2 { margin:0 0 .35rem; font-size:1.35rem; letter-spacing:-.02em }
+p { line-height:1.45; margin:.4rem 0 .8rem }
+header p, .hint { color:var(--muted) }
+.work { display:grid; gap:1rem; align-items:start }
+@media(min-width:750px) { .work { grid-template-columns:1.1fr 1fr } }
+section { min-width:0; background:var(--panel); border:1px solid var(--line); border-radius:15px; padding:clamp(14px,2.7vw,24px) }
+fieldset { border:0; padding:0; margin:1rem 0 }
+legend,.label { font-weight:650; margin:0 0 .45rem; display:block }
+.choices { display:flex; gap:4px; flex-wrap:wrap; background:#12191c; border:1px solid var(--line); padding:4px; border-radius:10px }
+.choices label { flex:1 1 auto; position:relative; text-align:center }
+.choices input { position:absolute; opacity:0; width:1px }
+.choices span { display:grid; place-items:center; min-height:42px; padding:4px 6px; border:1px solid transparent; border-radius:6px; color:var(--muted); cursor:pointer }
+.choices input:checked + span { color:var(--teal); border-color:#497166; background:#20342f; font-weight:650 }
+:focus-visible,.choices input:focus-visible + span { outline:2px solid var(--teal); outline-offset:2px }
+button,.file-label { font:inherit; font-weight:650; border:1px solid #53666a; color:#e6f1ee; background:#263238; min-height:44px; border-radius:8px; padding:9px 12px; cursor:pointer }
+button:disabled { opacity:.5; cursor:default }
+.primary { background:var(--teal); color:#132720; border-color:var(--teal) }
+.actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center }
+.actions button { flex:1 1 auto }
+.check { display:flex; gap:8px; align-items:center; min-height:36px; font-size:.94rem }
+.check input { width:18px; height:18px; accent-color:var(--teal) }
+.hint, .note { font-size:.88rem }
+.firmware { border-top:1px solid var(--line); padding-top:1rem; margin-top:1rem }
+input[type=file] { display:block; width:100%; padding:.35rem 0; font:inherit; font-size:.88rem; color:var(--muted) }
+input::file-selector-button { background:#263238; color:#edf5f4; border:1px solid #53666a; border-radius:7px; min-height:40px; padding:6px 9px; margin-right:8px }
+.note { color:var(--teal); overflow-wrap:anywhere }
+.pad { width:100%; height:115px; border-radius:14px; color:var(--teal); border:1px dashed #799d95; background:#142621; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-tap-highlight-color:transparent; font-size:1.2rem }
+.pad:active { background:#224438 }
+dl { display:grid; grid-template-columns:1fr auto; gap:.35rem; margin:.85rem 0; font-size:.95rem }
+dt { color:var(--muted) } dd { margin:0; font-variant-numeric:tabular-nums }
+[role=status] { min-height:1.4em }
+</style>
+</head>
+<body>
+<main>
+<header><small>Parrot Zik 2.0 · Firmware 2.05</small><h1>Firmware test bench</h1>
+<p>Audition headset sounds and try a preset gesture on this screen. This page runs locally and simulates the controls.</p></header>
+<noscript>Open this HTML file in a browser with JavaScript enabled to run the tests.</noscript>
+<div class="work">
+<section aria-labelledby="feedback-title">
+<h2 id="feedback-title">Feedback sounds</h2>
+<p class="hint">Play an original design, or choose your copy of Parrot’s stock firmware to compare both sounds.</p>
+<fieldset><legend>Sound</legend><div class="choices">
+<label><input type="radio" name="cue" value="menu" checked><span>Menu</span></label>
+<label><input type="radio" name="cue" value="volume"><span>Volume</span></label>
+<label><input type="radio" name="cue" value="shutdown"><span>Shutdown</span></label>
+</div></fieldset>
+<div class="actions"><button class="primary" id="play-new">Play new cue</button><button id="play-stock" disabled>Play stock</button></div>
+<label class="check"><input type="checkbox" id="match" checked> Match digital peaks at −24 dBFS</label>
+<p class="hint">Clear this to compare the original levels. Both previews use the same output gain. Start at a comfortable phone volume.</p>
+<button id="download">Save new WAV</button>
+<p class="note" id="sound-status" role="status"></p>
+<div class="firmware"><label class="label" for="image">Stock firmware file</label>
+<input id="image" type="file" aria-describedby="firmware-status">
+<p class="hint" id="firmware-status" role="status">Choose the Zik 2.05 PLF to verify its SHA-256 and unlock the three stock sounds.</p></div>
+</section>
+<section aria-labelledby="gesture-title">
+<h2 id="gesture-title">Ear-cup gesture</h2>
+<fieldset><legend>Control behavior</legend><div class="choices">
+<label><input type="radio" name="mode" value="stock" checked><span>Stock controls</span></label>
+<label><input type="radio" name="mode" value="prototype"><span>Preset prototype</span></label>
+</div></fieldset>
+<p id="mode-help" class="hint">Tap to play or pause. Swipe for volume or tracks. These actions update the simulation.</p>
+<button id="pad" class="pad" aria-label="Simulated touch pad" aria-describedby="mode-help">Touch pad</button>
+<dl><dt>Simulated preset</dt><dd id="preset">Reference</dd><dt>Playback</dt><dd id="playing">Paused</dd><dt>Track</dt><dd id="track">1</dd><dt>Volume step</dt><dd id="volume">5 / 10</dd></dl>
+<p class="note" id="gesture-status" role="status">Ready for a touch or a keyboard press.</p>
+<p class="hint">Playback, volume and preset values above belong to this page. On-headset gesture mapping and installation of custom cues remain unverified.</p>
+</section>
+</div></main>
+<script id="core">
+"use strict";
+const STOCK_BYTES = 7178232;
+const STOCK_SHA = "610b95d7b31b7cf3919d1c6aeb1113882d80a3b2b799406c46561a835cc5a850";
+const RATE = 16000;
+// Named PCM resources in exactly the SHA-pinned 2.05 image. Offsets point to RIFF headers.
+const CUES = {
+  menu: { label:"Menu", file:"menu-ok", frames:1999, offset:7144180, notes:[[.02,.55,660],[.42,1,880]] },
+  volume: { label:"Volume", file:"volume", frames:9840, offset:6976515, notes:[[.01,.22,720]] },
+  shutdown: { label:"Shutdown", file:"shutdown", frames:12505, offset:6996305, notes:[[.02,.38,660],[.26,.66,495],[.53,1,330]] }
+};
+const DESIGNED_PEAK = 10 ** (-24 / 20);
+function evenRound(x) {
+  const lo = Math.floor(x);
+  return x - lo === .5 ? lo + (Math.abs(lo) % 2) : Math.round(x);
+}
+function peak(samples) {
+  let value = 0;
+  for (const sample of samples) value = Math.max(value, Math.abs(sample));
+  return value;
+}
+function designCue(cue) {
+  const result = new Float64Array(cue.frames);
+  for (const [begin, end, hz] of cue.notes) {
+    const start = evenRound(begin * cue.frames), stop = evenRound(end * cue.frames);
+    for (let i = start; i < stop; i++) {
+      const t = (i - start) / RATE, progress = (i - start) / Math.max(1, stop - start - 1);
+      const envelope = Math.sin(Math.PI * progress) ** 2 * Math.exp(-3 * progress);
+      result[i] += envelope * Math.sin(2 * Math.PI * hz * t);
+    }
+  }
+  const max = peak(result);
+  return Int16Array.from(result, value => evenRound(value * (32768 * DESIGNED_PEAK) / max));
+}
+function waveFile(samples) {
+  const out = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(out);
+  for (const [offset, value] of [[0,"RIFF"],[8,"WAVEfmt "],[36,"data"]])
+    for (let i = 0; i < value.length; i++) v.setUint8(offset+i,value.charCodeAt(i));
+  for (const [p,n] of [[4,out.byteLength-8],[16,16],[24,RATE],[28,RATE*2],[40,out.byteLength-44]]) v.setUint32(p,n,true);
+  for (const [p,n] of [[20,1],[22,1],[32,2],[34,16]]) v.setUint16(p,n,true);
+  samples.forEach((sample,i) => v.setInt16(44+i*2,sample,true));
+  return out;
+}
+async function readStock(data) {
+  if (data.byteLength !== STOCK_BYTES) throw Error("This file has a different size from the 2.05 release.");
+  if (!globalThis.crypto?.subtle) throw Error("This browser cannot check local file hashes. Open the saved page in Chrome or Firefox.");
+  const result = await crypto.subtle.digest("SHA-256", data);
+  const digest = Array.from(new Uint8Array(result), b => b.toString(16).padStart(2,"0")).join("");
+  if (digest !== STOCK_SHA) throw Error("SHA-256 mismatch. Please choose the original Zik 2.05 PLF.");
+  const sounds = {};
+  for (const [name,cue] of Object.entries(CUES)) {
+    const v = new DataView(data,cue.offset,44+cue.frames*2);
+    if (v.getUint32(0) !== 0x52494646 || v.getUint32(8) !== 0x57415645 ||
+        v.getUint32(36) !== 0x64617461 || v.getUint16(20,true) !== 1 ||
+        v.getUint16(22,true) !== 1 || v.getUint32(24,true) !== RATE ||
+        v.getUint16(34,true) !== 16 || v.getUint32(40,true) !== cue.frames*2) {
+      throw Error("The selected firmware does not match the expected cue layout.");
+    }
+    sounds[name] = Int16Array.from({length:cue.frames}, (_,i) => v.getInt16(44+i*2,true));
+  }
+  return sounds;
+}
+function newGestureState() { return {pending:null, lastTap:-Infinity, preset:0, playing:false, track:1, volume:5}; }
+const DOUBLE_MS = 350;
+function commitPending(state) {
+  if (state.pending === null) return "";
+  state.pending = null; state.playing = !state.playing;
+  return state.playing ? "Play" : "Pause";
+}
+function tap(state, mode, time) {
+  if (time-state.lastTap < 65) return "Repeat ignored";
+  state.lastTap = time;
+  if (mode === "stock") {
+    state.playing = !state.playing;
+    return state.playing ? "Play" : "Pause";
+  }
+  if (state.pending !== null && time-state.pending <= DOUBLE_MS) {
+    state.pending = null; state.preset = 1-state.preset;
+    return "Double tap · switched preset";
+  }
+  commitPending(state);
+  state.pending = time;
+  return "Waiting for a second tap";
+}
+function gesture(state, mode, dx, dy, elapsed, time) {
+  const distance = Math.max(Math.abs(dx), Math.abs(dy));
+  if (distance >= 28) {
+    commitPending(state);
+    if (Math.abs(dx) > Math.abs(dy)) {
+      state.track = Math.max(1, state.track + (dx>0 ? 1 : -1));
+      return dx>0 ? "Next track" : "Previous track";
+    }
+    state.volume = Math.max(0, Math.min(10,state.volume + (dy<0 ? 1 : -1)));
+    return dy<0 ? "Volume up" : "Volume down";
+  }
+  if (distance > 9 || elapsed > 450) return "Touch ignored";
+  return tap(state,mode,time);
+}
+</script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const choice = name => document.querySelector('input[name="'+name+'"]:checked').value;
+let stock = null, verifying = 0, context, source, playRequest = 0;
+function stopAudio() {
+  ++playRequest;
+  if (source) { source.stop(); source.disconnect(); source = null; }
+}
+async function playCue(useStock) {
+  stopAudio();
+  const ticket = playRequest, name = choice("cue"), cue = CUES[name];
+  const samples = useStock ? stock?.[name] : designCue(cue);
+  if (!samples) return;
+  try {
+    context ??= new AudioContext();
+    await context.resume();
+    if (ticket !== playRequest) return;
+    const buffer = context.createBuffer(1,samples.length,RATE);
+    const channel = buffer.getChannelData(0);
+    const scale = el("match").checked ? DESIGNED_PEAK/peak(samples) : 1/32768;
+    for (let i=0;i<samples.length;i++) channel[i] = samples[i]*scale*.5;
+    const next = context.createBufferSource();
+    next.buffer=buffer; next.connect(context.destination); source=next;
+    next.onended=() => { if(source === next){source.disconnect();source=null;} };
+    next.start();
+    el("sound-status").textContent = cue.label+" · "+(useStock?"stock":"new")+" · "+Math.round(1000*cue.frames/RATE)+" ms";
+  } catch(error) { el("sound-status").textContent = "Audio unavailable in this viewer. Open the file in a browser or save the WAV."; }
+}
+el("play-new").addEventListener("click",() => playCue(false));
+el("play-stock").addEventListener("click",() => playCue(true));
+document.querySelectorAll('input[name="cue"]').forEach(input => input.addEventListener("change",() => {
+  stopAudio(); el("sound-status").textContent="";
+}));
+el("download").addEventListener("click",() => {
+  const cue = CUES[choice("cue")];
+  const filename=cue.file+"-205.wav", wav=waveFile(designCue(cue));
+  if(window.ZikBench?.saveWav) {
+    const data=new Uint8Array(wav);
+    const base64=btoa(String.fromCharCode(...data));
+    window.ZikBench.saveWav(filename,base64);
+    el("sound-status").textContent="Requested save of "+filename+".";
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([wav],{type:"audio/wav"}));
+  const link=document.createElement("a"); link.href=url; link.download=filename;
+  document.body.append(link);link.click();link.remove();
+  setTimeout(() => URL.revokeObjectURL(url),60000);
+  el("sound-status").textContent="Requested download of "+link.download+".";
+});
+el("image").addEventListener("change",async event => {
+  const token=++verifying, file=event.target.files[0];
+  stock=null; el("play-stock").disabled=true; stopAudio();
+  if(!file){el("firmware-status").textContent="Choose a stock 2.05 file to compare.";return;}
+  el("firmware-status").textContent="Checking the selected file…";
+  try {
+    if(file.size!==STOCK_BYTES) throw Error("Unexpected file size. Choose the 7,178,232-byte Zik 2.05 PLF.");
+    const sounds=await readStock(await file.arrayBuffer());
+    if(token!==verifying) return;
+    stock=sounds; el("play-stock").disabled=false;
+    el("firmware-status").textContent="Verified stock 2.05 · three sounds ready.";
+  } catch(error) { if(token===verifying) el("firmware-status").textContent=error.message; }
+});
+let state = newGestureState(), timer, pointer=null;
+function showState(message) {
+  el("preset").textContent=state.preset ? "Gentle bass" : "Reference";
+  el("playing").textContent=state.playing ? "Playing" : "Paused";
+  el("track").textContent=state.track; el("volume").textContent=state.volume+" / 10";
+  if(message) el("gesture-status").textContent=message;
+}
+function schedule(message) {
+  clearTimeout(timer);
+  showState(message);
+  if(state.pending!==null) {
+    const left=Math.max(0,DOUBLE_MS-(performance.now()-state.pending));
+    timer=setTimeout(() => showState(commitPending(state)),left+1);
+  }
+}
+document.querySelectorAll('input[name="mode"]').forEach(input => input.addEventListener("change",() => {
+  clearTimeout(timer); pointer=null; state=newGestureState();
+  const proto=choice("mode")==="prototype";
+  el("mode-help").textContent=proto?"Double-tap within 350 ms to switch presets. A single tap plays or pauses after that window. Swipes keep their stock actions.":"Tap to play or pause. Swipe for volume or tracks. These actions update the simulation.";
+  showState("Simulation restarted");
+}));
+const pad=el("pad");
+pad.addEventListener("pointerdown",e=>{
+  if(pointer || !e.isPrimary || e.button!==0) return;
+  pointer={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now()}; pad.setPointerCapture(e.pointerId);
+});
+pad.addEventListener("pointerup",e=>{
+  if(!pointer || e.pointerId!==pointer.id) return;
+  const time=performance.now();
+  schedule(gesture(state,choice("mode"),e.clientX-pointer.x,e.clientY-pointer.y,time-pointer.t,time));pointer=null;
+});
+pad.addEventListener("pointercancel",e=>{if(pointer?.id===e.pointerId)pointer=null;});
+pad.addEventListener("lostpointercapture",e=>{if(pointer?.id===e.pointerId)pointer=null;});
+pad.addEventListener("click",e=>{ if(e.detail===0) schedule(tap(state,choice("mode"),performance.now())); });
+document.addEventListener("visibilitychange",()=>{if(document.hidden) stopAudio();});
+</script>
+</body>
+</html>

@@ -72,6 +72,10 @@ public final class ZikProtocol {
     if (element == null)
       throw new IOException("Zik reply is missing " + xmlTag + " for " + endpoint);
 
+    return attributes(element);
+  }
+
+  private static Map<String, String> attributes(Element element) {
     Map<String, String> values = new LinkedHashMap<>();
     NamedNodeMap attributes = element.getAttributes();
     for (int i = 0; i < attributes.getLength(); i++) {
@@ -102,6 +106,15 @@ public final class ZikProtocol {
     exchange(path, path, "?id=" + id + "&enable=1");
   }
 
+  /** The original app parses the assigned ID and counter from this matching save answer. */
+  public synchronized Map<String, String> saveNewPreset(String name) throws IOException {
+    Element answer = exchange(OnboardPreset.SAVE, OnboardPreset.SAVE, OnboardPreset.query(name));
+    Element preset = firstField(answer, "preset", 0);
+    if (preset == null || answer.getElementsByTagName("preset").getLength() != 1)
+      throw new IOException("The preset save reply did not contain one assigned preset");
+    return attributes(preset);
+  }
+
   private Element request(String endpoint, String method, String argument) throws IOException {
     if (endpoint == null || !endpoint.startsWith("/api/") || endpoint.indexOf('?') >= 0) {
       throw new IllegalArgumentException("Expected a Zik API endpoint");
@@ -128,6 +141,8 @@ public final class ZikProtocol {
       if (xmlBytes == null) continue;
       Element reply = matchingAnswer(readXml(xmlBytes), path, base, 0);
       if (reply == null) continue;
+      if (OnboardPreset.SAVE.equals(path) && !matchesSaveName(reply.getAttribute("path"), query))
+        continue;
       if (reply.hasAttribute("error")) {
         String error = reply.getAttribute("error");
         if (!"false".equalsIgnoreCase(error) && !"0".equals(error)) {
@@ -136,6 +151,22 @@ public final class ZikProtocol {
       }
       return reply;
     }
+  }
+
+  // Canonical replies commonly return just the path. When a peer echoes a
+  // save query, do not attribute an earlier uniquely named creation to this one.
+  private static boolean matchesSaveName(String replyPath, String query) {
+    int question = replyPath.indexOf('?');
+    if (question < 0) return true;
+    String requested = query.substring(1, query.indexOf('&'));
+    boolean found = false;
+    for (String parameter : replyPath.substring(question + 1).split("&")) {
+      if (parameter.startsWith("name=")) {
+        if (found || !parameter.equals(requested)) return false;
+        found = true;
+      }
+    }
+    return found;
   }
 
   // The original Zik client inspected start tags inside an XML envelope. An

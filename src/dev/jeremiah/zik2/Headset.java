@@ -17,6 +17,10 @@ public final class Headset {
       throw new IOException("This connection does not support headset preset recall");
     }
 
+    default Map<String, String> saveNewPreset(String name) throws IOException {
+      throw new IOException("This connection does not support onboard preset creation");
+    }
+
     default void action(String endpoint) throws IOException {
       throw new IOException("This connection does not support device actions");
     }

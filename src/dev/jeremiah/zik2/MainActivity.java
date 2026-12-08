@@ -38,6 +38,8 @@ public final class MainActivity extends Activity {
   private Typeface headingFont;
   private String releaseName;
   private HeadsetInspector inspector;
+  private HeadsetTestUi headsetTest;
+  private static final DemoLink.PresetBank DEMO_PRESETS = new DemoLink.PresetBank();
   private SmartRulesController rules;
   private String lastProfileAction = "";
   private int stagedRadius = -1, stagedAngle;
@@ -214,6 +216,7 @@ public final class MainActivity extends Activity {
     recoveryAttempted = false;
     firstReadFailure = "";
     inspector = null;
+    headsetTest = null;
     stagedRadius = -1;
     stagedAngle = 0;
     demo = false;
@@ -236,7 +239,7 @@ public final class MainActivity extends Activity {
     endSession();
     demo = true;
     deviceName = "Parrot Zik 2.0";
-    DemoLink link = new DemoLink();
+    DemoLink link = new DemoLink(DEMO_PRESETS);
     headset = new Headset(link);
     createSessionTools(link);
     if (previewRadius > 0) {
@@ -248,6 +251,41 @@ public final class MainActivity extends Activity {
 
   private void createSessionTools(Headset.Link link) {
     inspector = new HeadsetInspector(link);
+    final int gen = generation;
+    headsetTest =
+        new HeadsetTestUi(
+            this,
+            link,
+            (label, write, job, done) -> {
+              if (gen != generation || headset == null || busy || isDestroyed()) return;
+              if (write) manualChange();
+              busy = true;
+              status = label;
+              render(true);
+              io.execute(
+                  () -> {
+                    job.run();
+                    post(
+                        gen,
+                        () -> {
+                          busy = false;
+                          status = "";
+                          if (linkLost()) {
+                            String report = headsetTest.copyText();
+                            lost("The headset control connection closed during the test.");
+                            showCopyableReport("Headset test result", report);
+                          } else {
+                            render(true);
+                            done.run();
+                          }
+                        });
+                  });
+            },
+            () -> {
+              if (gen == generation && !busy) refresh();
+            },
+            demo,
+            deviceKey);
     rules =
         new SmartRulesController(
             this,
@@ -570,6 +608,10 @@ public final class MainActivity extends Activity {
         new LinearLayout.LayoutParams(0, -2, 1));
   }
 
+  private void openFirmwareLab() {
+    startActivity(new Intent(this, FirmwareLabActivity.class));
+  }
+
   private void rememberStrength(String mode) {
     if ("anc,1".equals(mode) || "anc,2".equals(mode)) lastAnc = mode;
     if ("aoc,1".equals(mode) || "aoc,2".equals(mode)) lastStreet = mode;
@@ -720,6 +762,7 @@ public final class MainActivity extends Activity {
               render(false);
             }),
         new LinearLayout.LayoutParams(0, -2, 1));
+    button(parent, "Cue & gesture preview", false, this::openFirmwareLab);
   }
 
   private void drawQuickControls(LinearLayout parent) {
@@ -1318,6 +1361,11 @@ public final class MainActivity extends Activity {
   }
 
   private void drawHeadset() {
+    sectionTitle(body, "Firmware testing", "headset");
+    LinearLayout tests = surface(body, CARD, 0);
+    setting(tests, "2.05 headset test", "Save & verify EQ", () -> headsetTest.open())
+        .setEnabled(!busy && headsetTest != null && !presetKey().isEmpty());
+    setting(tests, "Cue & gesture preview", "Offline", this::openFirmwareLab);
     sectionTitle(body, "Headset settings", "headset");
     LinearLayout settings = surface(body, CARD, 0);
     for (Headset.Feature f : Headset.features()) if (!sound(f)) featureRow(settings, f);

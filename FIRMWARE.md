@@ -8,6 +8,8 @@ A physical Galaxy S25 running Android 17 and app 0.9.0 read **2.01** from the he
 
 The active research target is 2.05. The latest physical readback from this pair is 2.01. The stock image can be checked locally and the firmware tools run without a headset.
 
+In app 0.9.3, **Headset → 2.05 headset test** requests creation of a named onboard preset, records the ID assigned by the headset, and checks its active ID on reconnect. **Cue & gesture preview** opens a local sound comparison and gesture simulator. The phone’s profile list was observed with both starter names in 0.9.0. Onboard save, recall and persistence still require physical results. [Test instructions](releases/v0.9.3/README.md)
+
 | Task | Result |
 | --- | --- |
 | [Prepare the stock update](docs/stock-205-update.md) | Identify the exact Parrot file and confirm the main firmware reading after installation. |

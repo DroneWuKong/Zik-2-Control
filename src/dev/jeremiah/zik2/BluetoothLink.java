@@ -118,6 +118,21 @@ final class BluetoothLink implements Headset.Link, Closeable {
   }
 
   @Override
+  public Map<String, String> saveNewPreset(String name) throws IOException {
+    String operation = "Request " + OnboardPreset.SAVE;
+    try {
+      Map<String, String> result = timed(operation, () -> protocol.saveNewPreset(name), 6);
+      record(operation + " — acknowledged");
+      return result;
+    } catch (IOException failure) {
+      // A malformed or interrupted reply can leave a late path-only save ACK
+      // in the stream. A fresh socket is required before another create.
+      if (!(failure instanceof ZikProtocol.Rejected)) close();
+      throw failure;
+    }
+  }
+
+  @Override
   public void action(String endpoint) throws IOException {
     String operation = "Request " + safePath(endpoint);
     try {

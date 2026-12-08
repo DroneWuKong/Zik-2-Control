@@ -27,6 +27,9 @@ jobs:
       - name: Test offline firmware inspection
         run: python3 -m unittest discover -s tools -p 'test_*.py'
 
+      - name: Test firmware cue playback and gesture simulation
+        run: node --test tools/test_browser_bench.mjs
+
       - name: Install Android SDK 35
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
 
@@ -66,3 +69,40 @@ jobs:
             build/reports/tests/testDebugUnitTest/
             build/reports/zik-ui/
           if-no-files-found: ignore
+
+  publish-test-release:
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Test release ')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and publish the signed test kit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c "import xml.etree.ElementTree as E; print(E.parse('AndroidManifest.xml').getroot().attrib['{http://schemas.android.com/apk/res/android}versionName'])")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          release_dir="releases/$tag"
+          apk="Zik-2-Control-$version.apk"
+          (cd "$release_dir" && sha256sum -c SHA256SUMS)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$build_tools/apksigner" verify --verbose --print-certs "$release_dir/$apk" > "$RUNNER_TEMP/zik-signer.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: dd8282fa68f07aeeedeac77ed15c63d64370e306d7c7a9f6e81c8db3edf3a77f' "$RUNNER_TEMP/zik-signer.txt"
+          "$build_tools/aapt" dump badging "$release_dir/$apk" > "$RUNNER_TEMP/zik-package.txt"
+          grep -F "package: name='dev.jeremiah.zik2'" "$RUNNER_TEMP/zik-package.txt" | grep -F "versionName='$version'"
+          unzip -p "$release_dir/$apk" assets/205-test-bench.html | cmp - assets/205-test-bench.html
+          mkdir "$RUNNER_TEMP/zik-kit"
+          cp "$release_dir/$apk" assets/205-test-bench.html presets/zik2-starter.json "$RUNNER_TEMP/zik-kit/"
+          (cd "$RUNNER_TEMP/zik-kit" && sha256sum "$apk" 205-test-bench.html zik2-starter.json > SHA256SUMS)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha')
+            [[ "$ref" == "$GITHUB_SHA" ]]
+            gh release upload "$tag" "$RUNNER_TEMP/zik-kit/"* --clobber
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Zik 2 Control $version · headset test" --notes-file "$release_dir/README.md" "$RUNNER_TEMP/zik-kit/"*
+          fi

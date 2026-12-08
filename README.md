@@ -1,12 +1,12 @@
 # Zik 2 Control for Android
 
-Control a Parrot Zik 2.0 from a Galaxy S25 or another phone running Android 12 or newer. This independent Android app connects over Bluetooth Classic. It can adjust noise cancellation, edit the five-band EQ, position the virtual speakers in Concert Hall, and save sound profiles on the phone. The current app release is **0.9.2**.
+Control a Parrot Zik 2.0 from a Galaxy S25 or another phone running Android 12 or newer. This independent Android app connects over Bluetooth Classic. It can adjust noise cancellation, edit the five-band EQ, position the virtual speakers in Concert Hall, and save sound profiles on the phone. The stable app release is **0.9.2**. The **0.9.3** test build adds onboard preset creation and a firmware cue and gesture preview.
 
-[Signed APK](releases/v0.9.2/Zik-2-Control-0.9.2.apk) · [Release notes and checksum](releases/v0.9.2/README.md)
+[0.9.3 signed test APK](releases/v0.9.3/Zik-2-Control-0.9.3.apk) · [Test instructions](releases/v0.9.3/README.md) · [0.9.2 stable release](releases/v0.9.2/README.md)
 
 ## Install and connect
 
-1. Download `Zik-2-Control-0.9.2.apk` from the project release and open it on the phone. Choose **Install** on a first installation or **Update** over an earlier signed release. Updating preserves local profiles and EQ drafts. The version appears below **Zik 2 Control** on the opening screen.
+1. Download the signed APK for the release you want and open it on the phone. Choose **Install** on a first installation or **Update** over an earlier signed release. Updating preserves local profiles and EQ drafts. The version appears below **Zik 2 Control** on the opening screen.
 2. Turn on the Zik 2.0 and pair it in Android’s Bluetooth settings. Disconnect it from another source device first if necessary. In Zik 2 Control, tap **Choose paired headphones**, grant **Nearby devices**, and select the headphones.
 3. Open **Headset → Refresh** to read settings. **Sound** adjusts playback effects. **Profiles** stores combinations of settings. For music playback, choose the Zik in the phone’s **Media output** panel.
 
@@ -57,7 +57,7 @@ An active ID of zero gives the app no positive preset ID to remember. The sync c
 
 **Headset → Firmware details** reads the main firmware, secondary controller firmware (PIC), voice pack, active onboard preset ID and raw headset volume. The panel shows which controls have current readings. The firmware version comes from the headset’s software reply. **Headset → Read headset data** requests the current track, audio input, active preset ID, bypass state and sync counter.
 
-**Headset → On-headset preset → Remember preset** stores a shortcut on the phone to the active positive preset ID reported by this pair of headphones. **Recall** requests activation and verifies the returned ID. The shortcut references a preset already on the headphones. Creating a new named onboard preset and confirming persistence after reconnect are open hardware checks.
+**Headset → On-headset preset → Remember preset** stores a shortcut on the phone to the active positive preset ID reported by this pair of headphones. **Recall** requests activation and verifies the returned ID. The shortcut references a preset already on the headphones. The 0.9.3 test build adds **Headset → 2.05 headset test**. You can save a new named Reference or Gentle bass preset on firmware 2.01 or 2.05. Power-cycle and reconnect to check whether the first active ID matches the ID returned at creation.
 
 ## Troubleshooting
 
@@ -102,6 +102,7 @@ The published release was built with `build.sh`, Android SDK Platform 35, Build 
 | 0.9.0 | Offline profile library, launcher shortcuts and last-applied profile feedback |
 | 0.9.1 | Settings-read status, compatibility retry, direct/wrapped XML support, improved connection diagnostics and media output testing |
 | 0.9.2 | Firmware details and verified recall of an observed onboard preset |
+| 0.9.3 test | Create a named preset, check its first active ID on reconnect, and audition cues and a double-tap prototype |
 
 Release APKs share package ID `dev.jeremiah.zik2`. The app requests `android.permission.BLUETOOTH_CONNECT` and runs without an Internet permission or bundled native libraries.
 
@@ -110,6 +111,7 @@ Release APKs share package ID `dev.jeremiah.zik2`. The app requests `android.per
 | 0.9.0 | 9 | `07739721976a4f40b3b2f8fff67d0028085577d87e45e981f2dae3e4f6d9edda` |
 | 0.9.1 | 10 | `6d63587394a04dbc0275fc22d685664a466388a035da8fe330be7395c6e7346c` |
 | 0.9.2 | 11 | `0e0e461c8e32c7390dd3c04bdac5ee0502999d084fdd56aa247efe0606de9b95` |
+| 0.9.3 test | 12 | `afc4dbdb3fa9409f1b37cba4fa30e80a73fb0a47ae145291ce44bc406418fdf6` |
 
 ## Protocol and asset provenance
 

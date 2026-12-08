@@ -43,7 +43,7 @@ public class ProducerStageFlow {
     MainActivity a = c.get();
     try {
       assertEquals(
-          "0.9.2", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
+          "0.9.3", a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName);
       UiSmoke.await(a, "Try demo").performClick();
       UiSmoke.await(a, "Battery  72%");
       String draft = "70,381,960,2419,11000,0.3,0.8,1,0.8,0.3,3,0,-2,0,0";
