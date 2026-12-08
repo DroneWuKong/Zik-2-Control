@@ -13,6 +13,10 @@ public final class Headset {
 
     void set(String endpoint, String argument) throws IOException;
 
+    default void activatePreset(int id) throws IOException {
+      throw new IOException("This connection does not support headset preset recall");
+    }
+
     default void action(String endpoint) throws IOException {
       throw new IOException("This connection does not support device actions");
     }

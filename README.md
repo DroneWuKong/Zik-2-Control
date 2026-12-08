@@ -2,9 +2,17 @@
 
 This independent Android app controls the Parrot Zik 2.0 over Bluetooth Classic. It targets the Galaxy S25 and supports Android 12 and newer. It uses Android’s Bluetooth stack, requires the Nearby devices permission, and has no Internet permission or bundled native libraries.
 
-## Update to 0.9.1
+## Update to 0.9.2
 
-Open the 0.9.1 APK on the Galaxy S25 and choose **Update**. The package and signing certificate match the previous releases. The update retains locally stored profiles and EQ drafts. Check the version below **Zik 2 Control** on the opening screen.
+Open the 0.9.2 APK on the Galaxy S25 and choose **Update**. The package and signing certificate match the previous releases. The update retains locally stored profiles and EQ drafts. Check the version below **Zik 2 Control** on the opening screen.
+
+### Using the firmware already on the headset
+
+The owner confirmed firmware 2.01 and restored audio. Open **Headset → Firmware details** for a read-only report of the main firmware, PIC firmware, voice pack, current onboard preset ID, raw headset volume, and control readbacks. Fields depend on what the connected device reports.
+
+**Headset → On-headset preset → Remember preset** stores a shortcut to the headset’s active preset on the phone. **Recall** selects it and verifies the returned active ID. A shortcut belongs to one paired headset. If you have no active onboard preset, the app explains this when you try to remember one.
+
+[2.05 package inspection, 2.01 evidence and remaining opportunities](FIRMWARE.md)
 
 ### When the phone plays through its speaker
 
@@ -96,6 +104,8 @@ A setting change goes through the headphone control channel. For settings the Zi
 The owner reported that 0.1.0 worked with their Galaxy S25 and Zik 2.0. 0.9.0 was tested with Android 15 framework simulation and protocol fixtures. The physical S25 and headset still need to confirm playback metadata, audible tuning, caller announcements and the wired travel transition.
 
 ## Release verification
+
+The 0.9.2 APK has version code 11 and SHA-256 `0e0e461c8e32c7390dd3c04bdac5ee0502999d084fdd56aa247efe0606de9b95`. The package, signer and upgrade path match 0.9.1. The headset boundary remains `Headset.Link`. Demo mode uses the same firmware and preset screens. Running the feature on a physical Zik 2 with firmware 2.01 remains the open hardware check.
 
 The 0.9.1 APK has version code 10 and SHA-256 `6d63587394a04dbc0275fc22d685664a466388a035da8fe330be7395c6e7346c`. Signature scheme v3, archive integrity, package identity, signer continuity from 0.9.0 and alignment were checked. Nine JVM suites cover the protocol and model. Android 15 framework tests exercise the diagnostic screens, the optional tone and its cancellation, and retrying an unreadable session. Physical S25 playback and settings readback still require an on-device observation.
 

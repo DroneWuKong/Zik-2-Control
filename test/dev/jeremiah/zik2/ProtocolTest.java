@@ -21,6 +21,7 @@ public final class ProtocolTest {
   public static void main(String[] args) throws Exception {
     readsAndWritesAcrossFragmentedFrames();
     deviceActionsHaveNoArgumentOrSetSuffix();
+    presetActivationUsesTypedQueryAndExactPath();
     wrappedAnswersStayIsolated();
     directXmlAndUtf8Marker();
     assemblesMultipartMessages();
@@ -95,6 +96,36 @@ public final class ProtocolTest {
                 request("GET " + travel + "/disable"))),
         "exact bare action frame");
     expectIo(null, () -> opened(ACK).action(travel + "/enable"));
+  }
+
+  private static void presetActivationUsesTypedQueryAndExactPath() throws Exception {
+    String path = "/api/audio/preset/activate";
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+    ZikProtocol protocol =
+        new ZikProtocol(
+            fragmented(
+                join(
+                    ACK,
+                    xml("<answer path='/api/audio/preset' error='true'/>"),
+                    xml("<answer path='/api/audio/preset/save' error='true'/>"),
+                    xml("<notify path='" + path + "'/>"),
+                    xml("<answer path='" + path + "?id=73&amp;enable=1'/>"),
+                    xml("<answer path='" + path + "' error='true'/>"))),
+            output);
+    protocol.open();
+    expectIo("positive", () -> protocol.activatePreset(0));
+    expectIo("positive", () -> protocol.activatePreset(-1));
+    protocol.activatePreset(73);
+    expectIo("rejected", () -> protocol.activatePreset(9));
+    check(
+        Arrays.equals(
+            output.toByteArray(),
+            join(
+                new byte[] {0, 3, 0},
+                request("GET /api/audio/preset/activate?id=73&enable=1"),
+                request("GET /api/audio/preset/activate?id=9&enable=1"))),
+        "exact activation frames");
+    expectIo(null, () -> opened(ACK).activatePreset(1));
   }
 
   private static void wrappedAnswersStayIsolated() throws Exception {

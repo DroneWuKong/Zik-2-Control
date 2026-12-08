@@ -95,8 +95,14 @@ public final class ZikProtocol {
     request(endpoint, endpoint.substring(endpoint.lastIndexOf('/') + 1), null);
   }
 
+  /** The stock app selects a stored preset with id and numeric enable fields. */
+  public synchronized void activatePreset(int id) throws IOException {
+    if (id <= 0) throw new IOException("Expected a positive headset preset ID");
+    String path = "/api/audio/preset/activate";
+    exchange(path, path, "?id=" + id + "&enable=1");
+  }
+
   private Element request(String endpoint, String method, String argument) throws IOException {
-    if (!opened) throw new IOException("Zik session is not open");
     if (endpoint == null || !endpoint.startsWith("/api/") || endpoint.indexOf('?') >= 0) {
       throw new IllegalArgumentException("Expected a Zik API endpoint");
     }
@@ -106,7 +112,12 @@ public final class ZikProtocol {
             ? endpoint.substring(0, endpoint.length() - suffix.length())
             : endpoint;
     String path = base + suffix;
-    String command = "GET " + path + (argument == null ? "" : "?arg=" + argument);
+    return exchange(path, base, argument == null ? "" : "?arg=" + argument);
+  }
+
+  private Element exchange(String path, String base, String query) throws IOException {
+    if (!opened) throw new IOException("Zik session is not open");
+    String command = "GET " + path + query;
     writeFrame(DATA, command.getBytes(StandardCharsets.UTF_8));
 
     while (true) {

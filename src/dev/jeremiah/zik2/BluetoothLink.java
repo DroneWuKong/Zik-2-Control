@@ -105,6 +105,19 @@ final class BluetoothLink implements Headset.Link, Closeable {
   }
 
   @Override
+  public void activatePreset(int id) throws IOException {
+    String operation = "Request /api/audio/preset/activate";
+    timed(
+        operation,
+        () -> {
+          protocol.activatePreset(id);
+          return null;
+        },
+        6);
+    record(operation + " — acknowledged");
+  }
+
+  @Override
   public void action(String endpoint) throws IOException {
     String operation = "Request " + safePath(endpoint);
     try {

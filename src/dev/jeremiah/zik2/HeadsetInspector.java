@@ -13,6 +13,14 @@ final class HeadsetInspector {
     this.link = link;
   }
 
+  String firmwareReport() {
+    return FirmwareInfo.read(link).report();
+  }
+
+  PresetRecall presets() {
+    return new PresetRecall(link);
+  }
+
   String friendlyName() throws IOException {
     String name = link.get("/api/bluetooth/friendlyname/get", "bluetooth").get("friendlyname");
     if (name == null) throw new IOException("The headphones omitted their name");

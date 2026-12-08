@@ -1,0 +1,31 @@
+# Parrot Zik 2 firmware findings
+
+The owner reports firmware **2.01** on their Galaxy S25 and working audio. Parrot lists **2.05** for Zik 2. I could retrieve the 2.05 image from Parrot’s assets server. The download button on its English support page returned an HTML 404 page. I could not verify a 2.01 image or a manufacturer changelog covering 2.01 through 2.05. An exact feature or sound-quality comparison between the releases remains open.
+
+[Parrot’s Zik downloads](https://www.parrot.com/en/support/documentation/zik) · [Verified direct Parrot 2.05 file](https://www.parrot.com/assets/s3fs-public/2021-09/zik_release_2.05.plf)
+
+## Evidence from the 2.05 image
+
+| Check | Result |
+| --- | --- |
+| Container | Parrot PLF, header version fields 2, 5 and 0 |
+| Size | 7,178,232 bytes, matching the declared file length |
+| SHA-256 calculated from the downloaded bytes | `610b95d7b31b7cf3919d1c6aeb1113882d80a3b2b799406c46561a835cc5a850` |
+| Control interface | All 75 distinct command templates in the archived zik2ctl inventory match strings in this image |
+| Preset storage | The embedded SQLite table definition for `name_preset` contains five frequency/Q/gain triplets, Concert Hall room and angle, EQ wheel position, and artist, album, song and genre matching fields |
+
+The hash identifies the file examined here. I did not find a manufacturer-published checksum. Static command strings establish what the package contains. A headset reply can establish which commands a particular unit accepts.
+
+[Independent Zik 2 firmware analysis](https://www.dpin.de/nf/computer-it-nerdine-geek/geraete-devices-toys/parrot-zik2/firmware/) · [Archived community command inventory](https://github.com/kradhub/zik2ctl/blob/master/doc/zik2_api_list)
+
+## What 0.9.2 can do on 2.01
+
+**Headset → Firmware details** makes three read requests. It asks for the main firmware, PIC firmware and voice pack, the active onboard preset ID, and the headset’s raw volume. The volume scale has no verified mapping to percent or decibels. The report also lists the controls with readable values from the current session. **Copy** copies the report. A missing value records a gap in observation.
+
+**Headset → On-headset preset → Remember preset** stores the active positive preset ID as a shortcut on the phone, scoped to this headset. **Recall** asks the headset to activate that ID and reads the active ID again. If the headset declines the request or returns a different ID, the app reports an unconfirmed recall. When the headphones have no active preset with a positive ID, there is nothing to bookmark. The **Try demo** path exercises the same screens and uses separate shortcut storage.
+
+The archived Parrot 1.91 Android client uses the activation command with an ID and enable flag. Its preset creation flow first programs the five-band EQ and Concert Hall, then submits the preset name and optional track tags. Whether the 2.01 headset can create and retain a new named preset from our app still needs a hardware check. A useful persistence test would save a named preset, record the returned ID, reconnect, then select that ID and read it back.
+
+The app release installs on the phone. During this investigation I inspected the downloadable image offline. No image was sent to the user’s headphones.
+
+[Parrot’s Zik 2 user guide, Producer mode and presets](https://www.parrot.com/assets/s3fs-public/2021-09/zik-2_user-guide_uk.pdf)

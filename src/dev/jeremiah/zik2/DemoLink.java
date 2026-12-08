@@ -37,6 +37,8 @@ public final class DemoLink implements Headset.Link {
     values.put("battery.percent", "72");
     values.put("battery.state", "in_use");
     values.put("software.sip6", "2.05");
+    values.put("software.pic", "3");
+    values.put("volume.value", "365");
     values.put("software.tts", "en-GB");
     values.put("bluetooth.friendlyname", "Parrot Zik 2.0");
     values.put("tts.enabled", "false");
@@ -92,7 +94,11 @@ public final class DemoLink implements Headset.Link {
         break;
       case "/api/software/version/get":
         expected = "software";
-        keys = new String[] {"sip6", "tts"};
+        keys = new String[] {"sip6", "pic", "tts"};
+        break;
+      case "/api/audio/volume/get":
+        expected = "volume";
+        keys = new String[] {"value"};
         break;
       case "/api/audio/noise_control/phone_mode/get":
         expected = "noise_control";
@@ -126,6 +132,12 @@ public final class DemoLink implements Headset.Link {
     Map<String, String> response = new HashMap<String, String>();
     for (String key : keys) response.put(key, values.get(tag + "." + key));
     return response;
+  }
+
+  @Override
+  public void activatePreset(int id) throws IOException {
+    if (id != 7) throw new IOException("This preset is unavailable on the demo headset");
+    values.put("preset.id", Integer.toString(id));
   }
 
   @Override

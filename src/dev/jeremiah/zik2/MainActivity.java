@@ -554,7 +554,7 @@ public final class MainActivity extends Activity {
     String summary =
         count == 0
             ? "The Bluetooth control connection opened, but the headset returned no readable"
-                  + " settings."
+                + " settings."
             : count + " of " + expectedReads() + " headset readings available.";
     space(body, 8);
     text(body, summary, 14, INK, false)
@@ -1168,32 +1168,152 @@ public final class MainActivity extends Activity {
         });
   }
 
-  private void readHeadsetData() {
+  private void readHeadsetData(boolean firmwareDetails) {
     final HeadsetInspector reader = inspector;
     if (reader == null || busy) return;
     final int gen = generation;
+    final boolean simulated = demo;
+    final String controls = firmwareDetails ? reportedControls() : "";
+    final String title =
+        firmwareDetails
+            ? (simulated ? "Demo firmware details" : "Firmware details")
+            : (simulated ? "Demo headset data" : "Headset data");
     busy = true;
-    status = "Reading playback and preset data…";
+    status = firmwareDetails ? "Reading firmware details…" : "Reading playback and preset data…";
     render(true);
     io.execute(
         () -> {
-          String report = reader.snapshot();
+          String report =
+              firmwareDetails ? reader.firmwareReport() + "\n\n" + controls : reader.snapshot();
           post(
               gen,
               () -> {
                 if (linkLost()) {
-                  lost("The headphones stopped responding.");
-                  return;
+                  lost("The headset control connection closed during the read.");
+                  if (!firmwareDetails) return;
+                } else {
+                  busy = false;
+                  status = "";
+                  render(true);
                 }
-                busy = false;
-                status = "";
-                render(true);
-                dialog()
-                    .setTitle(demo ? "Demo headset data" : "Headset data")
-                    .setMessage(report)
-                    .setPositiveButton("Close", null)
-                    .show();
+                if (firmwareDetails)
+                  showCopyableReport(title, simulated ? "Demo headset\n" + report : report);
+                else
+                  dialog()
+                      .setTitle(title)
+                      .setMessage(report)
+                      .setPositiveButton("Close", null)
+                      .show();
               });
+        });
+  }
+
+  private String reportedControls() {
+    if (!readsChecked) return "Headset controls\nWaiting for the first settings refresh.";
+    List<String> present = new ArrayList<>(), missing = new ArrayList<>();
+    for (Headset.Feature feature : Headset.features()) {
+      if (values.containsKey(feature.id)) present.add(feature.label);
+      else missing.add(feature.label);
+    }
+    String report =
+        "Controls with a current reading ("
+            + present.size()
+            + "/"
+            + Headset.features().size()
+            + ")";
+    if (!present.isEmpty()) report += "\n" + String.join(", ", present);
+    if (!missing.isEmpty()) report += "\n\nNo current reading\n" + String.join(", ", missing);
+    return report;
+  }
+
+  private SharedPreferences presetShortcuts() {
+    return getSharedPreferences("headset-preset-shortcuts", MODE_PRIVATE);
+  }
+
+  private String presetKey() {
+    return demo ? "demo" : deviceKey;
+  }
+
+  private void presetShortcut() {
+    if (busy || inspector == null || presetKey().isEmpty()) return;
+    int remembered = presetShortcuts().getInt(presetKey(), 0);
+    final int gen = generation;
+    AlertDialog.Builder menu =
+        dialog()
+            .setTitle("On-headset preset")
+            .setMessage(
+                remembered > 0
+                    ? "This headset’s shortcut points to preset #" + remembered + "."
+                    : "Remember the preset currently active on these headphones, so you can select"
+                        + " it again later.");
+    menu.setNeutralButton(
+        remembered > 0 ? "Remember current" : "Remember preset",
+        (d, w) -> {
+          if (gen == generation) usePresetShortcut(0);
+        });
+    if (remembered > 0)
+      menu.setPositiveButton(
+          "Recall #" + remembered,
+          (d, w) -> {
+            if (gen == generation) usePresetShortcut(remembered);
+          });
+    menu.setNegativeButton("Close", null).show();
+  }
+
+  private void usePresetShortcut(int remembered) {
+    if (busy || inspector == null || presetKey().isEmpty()) return;
+    final int gen = generation;
+    final String key = presetKey();
+    final PresetRecall presets = inspector.presets();
+    boolean recall = remembered > 0;
+    if (recall) manualChange();
+    busy = true;
+    status =
+        recall
+            ? "Recalling headset preset #" + remembered + "…"
+            : "Reading the active headset preset…";
+    render(true);
+    io.execute(
+        () -> {
+          try {
+            final int id;
+            if (recall) {
+              presets.activate(remembered);
+              id = remembered;
+            } else {
+              id = presets.current();
+            }
+            post(
+                gen,
+                () -> {
+                  busy = false;
+                  if (recall) {
+                    Toast.makeText(this, "Headset confirmed preset #" + id + ".", Toast.LENGTH_LONG)
+                        .show();
+                    refresh();
+                  } else {
+                    presetShortcuts().edit().putInt(key, id).apply();
+                    status = "Remembered preset #" + id + " for this headset.";
+                    render(true);
+                  }
+                });
+          } catch (Exception ex) {
+            post(
+                gen,
+                () -> {
+                  String reason =
+                      (recall
+                              ? "Preset recall unconfirmed. "
+                              : "Couldn’t remember the active preset. ")
+                          + message(ex);
+                  if (linkLost()) lost(reason);
+                  else {
+                    busy = false;
+                    status = reason;
+                    render(true);
+                  }
+                });
+          }
         });
   }
 
@@ -1203,10 +1323,19 @@ public final class MainActivity extends Activity {
     for (Headset.Feature f : Headset.features()) if (!sound(f)) featureRow(settings, f);
     setting(settings, "Headset tools", "Name, voice & travel", this::deviceTools)
         .setEnabled(!busy && inspector != null);
+    setting(settings, "Firmware details", "Versions & capabilities", () -> readHeadsetData(true))
+        .setEnabled(!busy && inspector != null);
     sectionTitle(body, "Playback & presets", "eq");
     LinearLayout media = surface(body, CARD, 0);
-    setting(media, "Read headset data", "Track, input & preset", this::readHeadsetData)
+    setting(media, "Read headset data", "Track, input & preset", () -> readHeadsetData(false))
         .setEnabled(!busy);
+    int remembered = presetShortcuts().getInt(presetKey(), 0);
+    setting(
+            media,
+            "On-headset preset",
+            remembered > 0 ? "Shortcut #" + remembered : "Remember & recall",
+            this::presetShortcut)
+        .setEnabled(!busy && inspector != null && !presetKey().isEmpty());
     sectionTitle(body, "Connection", "bluetooth");
     LinearLayout options = surface(body, CARD, 0);
     View refresh = setting(options, "Refresh", "Read settings", this::refresh);
@@ -1417,8 +1546,12 @@ public final class MainActivity extends Activity {
             + android.os.Build.MODEL
             + "\n"
             + lines;
+    showCopyableReport("Connection details", report);
+  }
+
+  private void showCopyableReport(String title, String report) {
     dialog()
-        .setTitle("Connection details")
+        .setTitle(title)
         .setMessage(report)
         .setPositiveButton("Close", null)
         .setNeutralButton(
@@ -1426,7 +1559,7 @@ public final class MainActivity extends Activity {
             (d, w) -> {
               android.content.ClipboardManager cb =
                   getSystemService(android.content.ClipboardManager.class);
-              cb.setPrimaryClip(android.content.ClipData.newPlainText("Zik connection", report));
+              cb.setPrimaryClip(android.content.ClipData.newPlainText(title, report));
             })
         .show();
   }
