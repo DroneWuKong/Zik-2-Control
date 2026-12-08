@@ -39,11 +39,15 @@ public final class MainActivity extends Activity {
   private String releaseName;
   private HeadsetInspector inspector;
   private SmartRulesController rules;
+  private String lastProfileAction = "";
   private int stagedRadius = -1, stagedAngle;
   private int previewRadius, previewAngle;
   private ConsoleArt.Dial batteryDial;
-  private boolean showStage;
-  private final Map<String,String> stageDraft = new HashMap<>();
+  private boolean showStage, offlineProfiles, focusNoise;
+  private String launchTarget = "";
+  private View noisePanel;
+  private android.window.OnBackInvokedCallback libraryBack;
+  private final Map<String, String> stageDraft = new HashMap<>();
   private final ExecutorService io = Executors.newSingleThreadExecutor();
   private final Map<String, String> values = new HashMap<>(), errors = new HashMap<>();
   private LinearLayout root, body;
@@ -89,7 +93,76 @@ public final class MainActivity extends Activity {
           return insets;
         });
     root.requestApplyInsets();
+    StudioShortcuts.install(this);
+    if (saved != null) {
+      offlineProfiles = saved.getBoolean("offline_library");
+      launchTarget = saved.getString("launch_target", "");
+    } else receiveShortcut(getIntent());
     render(false);
+  }
+
+  @Override
+  protected void onSaveInstanceState(Bundle out) {
+    super.onSaveInstanceState(out);
+    out.putBoolean("offline_library", offlineProfiles);
+    out.putString("launch_target", launchTarget);
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    receiveShortcut(intent);
+    render(false);
+  }
+
+  private void receiveShortcut(Intent intent) {
+    String action = intent == null ? "" : intent.getAction();
+    if (StudioShortcuts.PROFILES.equals(action)) {
+      launchTarget = "";
+      focusNoise = false;
+      if (headset == null) offlineProfiles = true;
+      else {
+        offlineProfiles = false;
+        tab = "Profiles";
+      }
+    } else if (StudioShortcuts.NOISE.equals(action) || StudioShortcuts.STAGE.equals(action)) {
+      offlineProfiles = false;
+      launchTarget = action;
+      if (headset != null) routeToSound();
+    }
+  }
+
+  private void routeToSound() {
+    if (launchTarget.isEmpty()) return;
+    tab = "Sound";
+    showStage = StudioShortcuts.STAGE.equals(launchTarget);
+    focusNoise = StudioShortcuts.NOISE.equals(launchTarget);
+    if (!busy) launchTarget = "";
+  }
+
+  private void closeLibrary() {
+    offlineProfiles = false;
+    render(false);
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (offlineProfiles && headset == null) closeLibrary();
+    else super.onBackPressed();
+  }
+
+  private void syncLibraryBack(boolean visible) {
+    if (android.os.Build.VERSION.SDK_INT < 33) return;
+    if (visible && libraryBack == null) {
+      libraryBack = this::closeLibrary;
+      getOnBackInvokedDispatcher()
+          .registerOnBackInvokedCallback(
+              android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, libraryBack);
+    } else if (!visible && libraryBack != null) {
+      getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(libraryBack);
+      libraryBack = null;
+    }
   }
 
   @Override
@@ -110,6 +183,7 @@ public final class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    syncLibraryBack(false);
     endSession();
     io.shutdownNow();
     super.onDestroy();
@@ -117,9 +191,13 @@ public final class MainActivity extends Activity {
 
   private void endSession() {
     generation++;
+    lastProfileAction = "";
     stageDraft.clear();
     showStage = false;
-    if (rules != null) { rules.close(); rules = null; }
+    if (rules != null) {
+      rules.close();
+      rules = null;
+    }
     main.removeCallbacks(batteryTick);
     batteryPollInFlight = false;
     lastBatteryRead = 0L;
@@ -166,9 +244,24 @@ public final class MainActivity extends Activity {
 
   private void createSessionTools(Headset.Link link) {
     inspector = new HeadsetInspector(link);
-    rules = new SmartRulesController(this, demo, demo ? "demo" : deviceKey, link, io, profiles(),
-        () -> !busy && !batteryPollInFlight && stagedRadius < 0 && stageDraft.isEmpty() && hasWindowFocus(),
-        this::applyProfile, () -> { if ("Profiles".equals(tab)) render(true); });
+    rules =
+        new SmartRulesController(
+            this,
+            demo,
+            demo ? "demo" : deviceKey,
+            link,
+            io,
+            profiles(),
+            () ->
+                !busy
+                    && !batteryPollInFlight
+                    && stagedRadius < 0
+                    && stageDraft.isEmpty()
+                    && hasWindowFocus(),
+            name -> applyNamedProfile(name, true),
+            () -> {
+              if ("Profiles".equals(tab)) render(true);
+            });
     if (foreground) rules.resume();
   }
 
@@ -566,10 +659,7 @@ public final class MainActivity extends Activity {
   }
 
   private static boolean sound(Headset.Feature f) {
-    return f.id.startsWith("noise_")
-        || f.id.startsWith("eq_")
-        || f.id.equals("thumb")
-        || f.id.startsWith("concert_");
+    return ProducerProfiles.isSound(f);
   }
 
   private String valueLabel(Headset.Feature f) {
@@ -590,7 +680,21 @@ public final class MainActivity extends Activity {
       button(parent, "Reconnect to " + lastName, true, () -> picker(true));
     }
     button(parent, "Choose paired headphones", !remembered, () -> picker(false));
-    button(parent, "Try demo", false, this::startDemo);
+    LinearLayout links = row(parent);
+    links.setPadding(0, dp(6), 0, 0);
+    links.addView(
+        makeButton("Try demo", false, this::startDemo), new LinearLayout.LayoutParams(0, -2, 1));
+    gap(links, 6);
+    links.addView(
+        makeButton(
+            "Saved profiles",
+            false,
+            () -> {
+              offlineProfiles = true;
+              launchTarget = "";
+              render(false);
+            }),
+        new LinearLayout.LayoutParams(0, -2, 1));
   }
 
   private void drawQuickControls(LinearLayout parent) {
@@ -603,6 +707,7 @@ public final class MainActivity extends Activity {
             ? (busy ? "Reading…" : "Unavailable")
             : off ? "Off" : valueLabel(NoiseShortcuts.MODE);
     LinearLayout panel = surface(parent, CARD, 14);
+    noisePanel = panel;
     LinearLayout heading = row(panel);
     sectionGlyph(heading, "meter");
     TextView headingText = text(heading, "Noise control", 18, INK, true);
@@ -637,6 +742,9 @@ public final class MainActivity extends Activity {
     batteryLabel = null;
     batteryDial = null;
     boolean linked = headset != null;
+    if (linked && !launchTarget.isEmpty()) routeToSound();
+    syncLibraryBack(!linked && offlineProfiles);
+    noisePanel = null;
     drawTopBar(linked);
     scroller = new ScrollView(this);
     scroller.setFillViewport(true);
@@ -646,7 +754,8 @@ public final class MainActivity extends Activity {
     body.setPadding(dp(18), dp(14), dp(18), dp(22));
     scroller.addView(body);
     if (!linked) {
-      drawWelcome();
+      if (offlineProfiles) drawOfflineLibrary();
+      else drawWelcome();
     } else {
       if (tab.equals("Sound")) drawStudioHeader(true);
       else drawDevice();
@@ -662,7 +771,14 @@ public final class MainActivity extends Activity {
       drawNavigation();
     }
     ScrollView current = scroller;
-    current.post(() -> current.scrollTo(0, old));
+    if (linked && focusNoise && noisePanel != null) {
+      View target = noisePanel;
+      if (!busy) focusNoise = false;
+      current.post(
+          () -> {
+            if (scroller == current) current.scrollTo(0, target.getTop());
+          });
+    } else current.post(() -> current.scrollTo(0, old));
   }
 
   private void drawTopBar(boolean linked) {
@@ -726,7 +842,14 @@ public final class MainActivity extends Activity {
     space(body, 8);
     text(
         body,
-        busy ? status : "Connect your headphones or explore the sound wheel below.",
+        busy
+            ? status
+            : !launchTarget.isEmpty()
+                ? "Connect your headphones or try the demo to open "
+                    + (StudioShortcuts.NOISE.equals(launchTarget)
+                        ? "noise control."
+                        : "the soundstage.")
+                : "Connect your headphones or explore the sound wheel below.",
         15,
         MUTED,
         false);
@@ -791,36 +914,49 @@ public final class MainActivity extends Activity {
 
   private void drawSound() {
     LinearLayout pages = row(body);
-    for (String label : new String[]{"Wheel", "Soundstage"}) {
+    for (String label : new String[] {"Wheel", "Soundstage"}) {
       boolean stage = label.equals("Soundstage");
-      Button b = makeButton(label, stage == showStage, () -> { showStage = stage; render(false); });
+      Button b =
+          makeButton(
+              label,
+              stage == showStage,
+              () -> {
+                showStage = stage;
+                render(false);
+              });
       b.setSelected(stage == showStage);
       if (stage) gap(pages, 6);
-      pages.addView(b, new LinearLayout.LayoutParams(0,-2,1));
+      pages.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
     }
     space(body, 9);
     if (showStage) {
-      Map<String,String> display = new HashMap<>(values);
+      Map<String, String> display = new HashMap<>(values);
       display.putAll(stageDraft);
-      body.addView(new SoundstagePanel(this, display, !busy, (room, angle, enabled) -> {
-        stageDraft.put(Soundstage.ROOM.id, room);
-        stageDraft.put(Soundstage.ANGLE.id, angle);
-        stageDraft.put(Soundstage.ENABLED.id, Boolean.toString(enabled));
-      }, this::applyStage));
+      body.addView(
+          new SoundstagePanel(
+              this,
+              display,
+              !busy,
+              (room, angle, enabled) -> {
+                stageDraft.put(Soundstage.ROOM.id, room);
+                stageDraft.put(Soundstage.ANGLE.id, angle);
+                stageDraft.put(Soundstage.ENABLED.id, Boolean.toString(enabled));
+              },
+              this::applyStage));
     } else {
       int[] initial = wheelPosition();
       body.addView(
-        new SoundWheelView(
-            this,
-            initial[0],
-            initial[1],
-            !busy,
-            ThumbWheel::gains,
-            (r, a) -> {
-              stagedRadius = r;
-              stagedAngle = a;
-            },
-            this::applyWheel));
+          new SoundWheelView(
+              this,
+              initial[0],
+              initial[1],
+              !busy,
+              ThumbWheel::gains,
+              (r, a) -> {
+                stagedRadius = r;
+                stagedAngle = a;
+              },
+              this::applyWheel));
     }
     space(body, 12);
     drawQuickControls(body);
@@ -859,28 +995,39 @@ public final class MainActivity extends Activity {
     busy = true;
     status = "Applying soundstage…";
     render(true);
-    io.execute(() -> {
-      try {
-        Map<String,String> actual = Soundstage.apply(model, room, angle, enabled);
-        post(gen, () -> {
-          values.putAll(actual);
-          for(String id : actual.keySet()) errors.remove(id);
-          stageDraft.clear(); busy = false;
-          status = demo ? "Demo soundstage applied." : "Headset confirmed the soundstage.";
-          render(true);
+    io.execute(
+        () -> {
+          try {
+            Map<String, String> actual = Soundstage.apply(model, room, angle, enabled);
+            post(
+                gen,
+                () -> {
+                  values.putAll(actual);
+                  for (String id : actual.keySet()) errors.remove(id);
+                  stageDraft.clear();
+                  busy = false;
+                  status = demo ? "Demo soundstage applied." : "Headset confirmed the soundstage.";
+                  render(true);
+                });
+          } catch (Exception ex) {
+            post(
+                gen,
+                () -> {
+                  if (linkLost()) {
+                    lost(message(ex));
+                    return;
+                  }
+                  busy = false;
+                  for (Headset.Feature f :
+                      new Headset.Feature[] {Soundstage.ROOM, Soundstage.ANGLE, Soundstage.ENABLED})
+                    values.remove(f.id);
+                  status = "Soundstage change was not fully confirmed. " + message(ex);
+                  render(true);
+                });
+          }
         });
-      } catch (Exception ex) {
-        post(gen, () -> {
-          if(linkLost()) { lost(message(ex)); return; }
-          busy = false;
-          for(Headset.Feature f : new Headset.Feature[]{Soundstage.ROOM,Soundstage.ANGLE,Soundstage.ENABLED})
-            values.remove(f.id);
-          status = "Soundstage change was not fully confirmed. " + message(ex);
-          render(true);
-        });
-      }
-    });
   }
+
   private int[] wheelPosition() {
     if (stagedRadius >= 0) return new int[] {stagedRadius, stagedAngle};
     int[] current = ThumbWheel.parse(values.get("thumb"));
@@ -1017,7 +1164,8 @@ public final class MainActivity extends Activity {
     sectionTitle(body, "Headset settings", "headset");
     LinearLayout settings = surface(body, CARD, 0);
     for (Headset.Feature f : Headset.features()) if (!sound(f)) featureRow(settings, f);
-    setting(settings, "Headset tools", "Name, voice & travel", this::deviceTools).setEnabled(!busy && inspector != null);
+    setting(settings, "Headset tools", "Name, voice & travel", this::deviceTools)
+        .setEnabled(!busy && inspector != null);
     sectionTitle(body, "Playback & presets", "eq");
     LinearLayout media = surface(body, CARD, 0);
     setting(media, "Read headset data", "Track, input & preset", this::readHeadsetData)
@@ -1033,49 +1181,68 @@ public final class MainActivity extends Activity {
   private void deviceTools() {
     if (inspector == null || busy) return;
     final int menuGeneration = generation;
-    DeviceToolsUi.show(this, inspector, new DeviceToolsUi.Host() {
-      @Override public void run(String label, DeviceToolsUi.Job job, DeviceToolsUi.Done done, boolean travel) {
-        if (generation != menuGeneration || busy || headset == null) return;
-        busy = true;
-        status = label;
-        render(true);
-        io.execute(() -> {
-          try {
-            String result = job.run();
-            post(menuGeneration, () -> {
-              if (travel) {
-                boolean simulated = demo;
-                endSession();
-                status = simulated ? "Demo travel mode ended the simulated connection." :
-                    "Travel mode acknowledged. Use the audio cable. Reconnect in Bluetooth settings to return.";
-                render(false);
-              } else {
-                busy = false;
-                status = "";
-                render(true);
-                if (done != null) done.accept(result);
-              }
-            });
-          } catch (Exception ex) {
-            post(menuGeneration, () -> {
-              if (linkLost()) {
-                lost(travel ? "Travel mode could not be confirmed. Reconnect in Bluetooth settings." : message(ex));
-                return;
-              }
-              busy = false;
-              status = label + " could not be confirmed. " + message(ex);
-              render(true);
-            });
+    DeviceToolsUi.show(
+        this,
+        inspector,
+        new DeviceToolsUi.Host() {
+          @Override
+          public void run(
+              String label, DeviceToolsUi.Job job, DeviceToolsUi.Done done, boolean travel) {
+            if (generation != menuGeneration || busy || headset == null) return;
+            busy = true;
+            status = label;
+            render(true);
+            io.execute(
+                () -> {
+                  try {
+                    String result = job.run();
+                    post(
+                        menuGeneration,
+                        () -> {
+                          if (travel) {
+                            boolean simulated = demo;
+                            endSession();
+                            status =
+                                simulated
+                                    ? "Demo travel mode ended the simulated connection."
+                                    : "Travel mode acknowledged. Use the audio cable. Reconnect in"
+                                          + " Bluetooth settings to return.";
+                            render(false);
+                          } else {
+                            busy = false;
+                            status = "";
+                            render(true);
+                            if (done != null) done.accept(result);
+                          }
+                        });
+                  } catch (Exception ex) {
+                    post(
+                        menuGeneration,
+                        () -> {
+                          if (linkLost()) {
+                            lost(
+                                travel
+                                    ? "Travel mode could not be confirmed. Reconnect in Bluetooth"
+                                          + " settings."
+                                    : message(ex));
+                            return;
+                          }
+                          busy = false;
+                          status = label + " could not be confirmed. " + message(ex);
+                          render(true);
+                        });
+                  }
+                });
+          }
+
+          @Override
+          public void renamed(String name) {
+            if (generation != menuGeneration) return;
+            deviceName = name;
+            if (!demo) connectionPrefs().edit().putString("name", name).apply();
+            render(true);
           }
         });
-      }
-      @Override public void renamed(String name) {
-        if (generation != menuGeneration) return;
-        deviceName = name;
-        if (!demo) connectionPrefs().edit().putString("name", name).apply();
-        render(true);
-      }
-    });
   }
 
   private void featureRow(LinearLayout group, String id) {
@@ -1163,9 +1330,11 @@ public final class MainActivity extends Activity {
                 gen,
                 () -> {
                   busy = false;
-                  status = demo ? "Demo curve applied locally." :
-                      "The headset accepted the curve. Zik 2 firmware does not report individual"
-                          + " band values.";
+                  status =
+                      demo
+                          ? "Demo curve applied locally."
+                          : "The headset accepted the curve. Zik 2 firmware does not report"
+                                + " individual band values.";
                   render(true);
                 });
           } catch (Exception ex) {
@@ -1210,7 +1379,7 @@ public final class MainActivity extends Activity {
   }
 
   private SharedPreferences profiles() {
-    return getSharedPreferences(demo ? "demo-sound-profiles" : "sound-profiles", MODE_PRIVATE);
+    return ProducerProfiles.store(this, demo);
   }
 
   private void drawProfiles() {
@@ -1226,11 +1395,13 @@ public final class MainActivity extends Activity {
         MUTED,
         false);
     space(options, 5);
+    if (!lastProfileAction.isEmpty()) text(options, lastProfileAction, 14, ACCENT, false);
     Button save = button(options, "Save current settings", true, this::saveProfile);
     save.setEnabled(!busy && !values.isEmpty());
     if (rules != null) {
       sectionTitle(body, "Automatic tuning", "eq");
-      setting(surface(body, CARD, 0), "Track rules", rules.summary(), rules::open).setEnabled(!busy);
+      setting(surface(body, CARD, 0), "Track rules", rules.summary(), rules::open)
+          .setEnabled(!busy);
     }
     drawBackupActions();
     List<String> names = new ArrayList<>(profiles().getAll().keySet());
@@ -1253,7 +1424,8 @@ public final class MainActivity extends Activity {
         .setEnabled(!profiles().getAll().isEmpty());
   }
 
-  @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+  @Override
+  protected void onActivityResult(int requestCode, int resultCode, Intent data) {
     super.onActivityResult(requestCode, resultCode, data);
     ProfileBackup.handle(this, requestCode, resultCode, data, () -> render(true));
   }
@@ -1276,17 +1448,52 @@ public final class MainActivity extends Activity {
     } catch (JSONException ex) {
       return;
     }
-    ProducerProfiles.save(this, profiles(), params, demo, demo ? "demo" : deviceKey, () -> render(true));
+    ProducerProfiles.save(
+        this, profiles(), params, demo, demo ? "demo" : deviceKey, () -> render(true));
+  }
+
+  private void drawOfflineLibrary() {
+    TextView heading = text(body, "Saved profiles", 37, INK, true);
+    heading.setTypeface(displayFont());
+    text(body, "Profiles stored on this phone for your headphones.", 15, MUTED, false);
+    List<String> names = new ArrayList<>(profiles().getAll().keySet());
+    Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
+    space(body, 12);
+    if (names.isEmpty()) text(body, "Your saved profiles will appear here.", 15, MUTED, false);
+    else {
+      LinearLayout group = surface(body, CARD, 0);
+      for (String name : names) setting(group, name, "View", () -> profileActions(name));
+    }
+    drawBackupActions();
+    space(body, 10);
+    button(body, "Back to studio", false, this::closeLibrary);
   }
 
   private void profileActions(String name) {
-    dialog()
-        .setTitle(name)
-        .setMessage(
-            demo
-                ? "Apply the saved settings to the demo headset?"
-                : "Apply these saved settings to the connected headphones?")
-        .setPositiveButton("Apply", (d, w) -> { manualChange(); applyProfile(name); })
+    JSONObject saved;
+    try {
+      saved = new JSONObject(profiles().getString(name, "{}"));
+    } catch (JSONException ex) {
+      saved = new JSONObject();
+    }
+    List<String> summary = new ArrayList<>();
+    for (Headset.Feature f : Headset.features()) {
+      Headset.Choice choice = Headset.choiceFor(f, saved.optString(f.id, null));
+      if (choice != null) summary.add(f.label + "   " + choice.label);
+    }
+    if (ProducerProfiles.hasCurve(saved)) summary.add("Five-band EQ   Included");
+    AlertDialog.Builder sheet =
+        dialog()
+            .setTitle(name)
+            .setMessage(summary.isEmpty() ? "No recognized settings." : String.join("\n", summary));
+    if (headset != null)
+      sheet.setPositiveButton(
+          "Apply",
+          (d, w) -> {
+            manualChange();
+            applyProfile(name);
+          });
+    sheet
         .setNegativeButton("Cancel", null)
         .setNeutralButton(
             "Delete",
@@ -1305,6 +1512,10 @@ public final class MainActivity extends Activity {
   }
 
   private void applyProfile(String n) {
+    applyNamedProfile(n, false);
+  }
+
+  private void applyNamedProfile(String n, boolean automatic) {
     if (busy || headset == null || !profiles().contains(n)) return;
     final JSONObject cfg;
     try {
@@ -1319,7 +1530,8 @@ public final class MainActivity extends Activity {
     render(true);
     io.execute(
         () -> {
-          String result = "Profile applied";
+          String success = (automatic ? "Track rule applied “" : "Applied “") + n + "”.";
+          String result = success;
           try {
             ProducerProfiles.apply(cfg, model, model::setParametricCurve);
           } catch (Exception ex) {
@@ -1329,6 +1541,7 @@ public final class MainActivity extends Activity {
           post(
               gen,
               () -> {
+                if (success.equals(feedback)) lastProfileAction = feedback;
                 Toast.makeText(this, feedback, Toast.LENGTH_LONG).show();
                 if (linkLost()) lost(feedback);
                 else {

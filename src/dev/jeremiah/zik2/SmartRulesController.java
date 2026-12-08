@@ -222,8 +222,26 @@ final class SmartRulesController {
     button.setAllCaps(false);
     button.setText(label);
     button.setMinHeight(dp(48));
+    button.setTextSize(15);
+    button.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.START);
+    button.setPadding(dp(14), dp(8), dp(14), dp(8));
+    button.setTextColor(
+        new android.content.res.ColorStateList(
+            new int[][] {{-android.R.attr.state_enabled}, {}}, new int[] {0xff80909b, 0xffedf2f6}));
+    android.graphics.drawable.GradientDrawable fill =
+        new android.graphics.drawable.GradientDrawable();
+    fill.setColor(0xff202c36);
+    fill.setCornerRadius(dp(9));
+    fill.setStroke(dp(1), 0xff344650);
+    button.setStateListAnimator(null);
+    button.setBackgroundTintList(null);
+    button.setBackground(
+        new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x3065e0c2), fill, null));
     button.setOnClickListener(view -> action.run());
-    parent.addView(button);
+    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+    params.topMargin = dp(5);
+    parent.addView(button, params);
     return button;
   }
 

@@ -1,14 +1,33 @@
-# Internal 0.8.0 milestone
-
-Interactive Concert Hall soundstage. Includes the earlier milestones from this series.
-
 # Zik 2 Control for Android
 
 This independent Android app controls the Parrot Zik 2.0 over Bluetooth Classic. It targets the Galaxy S25 and supports Android 12 and newer. It uses Android’s Bluetooth stack, requires the Nearby devices permission, and has no Internet permission or bundled native libraries.
 
-## Update to 0.3.0
+## Update to 0.9.0
 
-Open the 0.3.0 APK on the S25 and choose **Update**. The app uses the same package and signing certificate as 0.1.0 and 0.2.0. Android can retain sound profiles, per-device EQ drafts and the Nearby devices permission. Open **Zik 2 Control**. The header shows the installed version and the first screen reads **Sound studio**. Pairing lives in Samsung’s Bluetooth settings.
+Open the 0.9.0 APK on the Galaxy S25 and choose **Update**. The package and signing certificate match the previous releases. The update retains locally stored profiles and EQ drafts. Check the version below **Zik 2 Control** on the opening screen.
+
+| Version | Addition |
+| --- | --- |
+| 0.4 | Automatic profile selection using the current track’s title, album, artist or genre |
+| 0.5 | Producer profiles with a saved five-band parametric EQ draft |
+| 0.6 | Profile import and export using Android’s document picker |
+| 0.7 | Headset renaming, caller announcements and wired travel mode |
+| 0.8 | Visual Concert Hall editor for room, speaker angle and effect enable |
+| 0.9 | An offline profile library, launcher shortcuts and feedback showing the last profile applied |
+
+### Match a profile to your music
+
+1. In **Profiles**, save the current settings with a name. To include a specific five-band EQ, save a draft in the editor first and select the draft when saving the profile. Each profile uses either the wheel position or the saved five-band curve.
+2. Start a track, open **Profiles → Track rules → Add rule**, select the profile and enter one or more matching fields. You can fill the fields from the current track. In **Try demo**, the demo track picker changes the same simulated metadata the rules read.
+3. Enable track rules and close the dialog. The app checks about every 12 seconds while connected, open and idle. Matching is case-insensitive. All fields you enter must match. A more specific rule takes precedence. A manual adjustment takes precedence for the remainder of the current track. Track details available over Bluetooth depend on the music player.
+4. **Saved profiles** on the opening screen lets you inspect, delete, import or export headphone profiles while disconnected. With the app installed and opened once, long-press its launcher icon to open **Noise control**, **Saved profiles** or **Soundstage**. The noise and soundstage shortcuts invite you to connect or try a demo when disconnected.
+
+A profile backup contains named profiles, including any attached five-band curves. Standalone drafts and device-specific track rules stay on the phone. Import previews a merge before committing it. Files with invalid settings are rejected together. Conflicting profiles can be kept under distinct names. Profile backups do not send commands to the headset.
+
+### Headset tools and soundstage
+
+- **Sound → Soundstage** previews the selected room and speaker angle. Tap **Apply soundstage** to send the selection. The app checks each setting and restores the requested effect on/off state if editing the room or angle changed it. The drawing represents the requested virtual speaker positions.
+- **Headset → Headset tools** reads the headset’s Bluetooth name and can change it. Spoken caller ID requires an installed voice language on the headphones. Wired travel mode displays a confirmation because it disables Bluetooth and the touch panel. Reconnect manually from Bluetooth settings to leave travel mode. A disconnect before the command acknowledgement is reported as unconfirmed.
 
 ## What changed in 0.3.0
 
@@ -21,7 +40,7 @@ The home and Sound screens have a touch-operated sound wheel. Drag, use the arro
 ### Evidence from the original app and firmware
 
 - The original 1.91 ARM and x86 thumb EQ libraries agree at each of 101 radii and 360 angles. Each position specifies five band gains. The new Java model reproduces all 181,800 gain values, including the seven 0.2.0 shortcuts. The headset protocol accepts five gains followed by radius and angle.
-- The original APK packages a sample track metadata reply in `assets/1.xml`. Its Producer mode also builds preset data for the EQ, room, angle, and optional artist, album, title or genre rules. On-headset preset editing and automatic matching remain candidates for real-headset verification.
+- The original APK packages a sample track metadata reply in `assets/1.xml`. Its Producer mode also builds preset data for the EQ, room, angle, and optional artist, album, title or genre rules. 0.9 applies metadata rules from the phone. Direct creation of presets in the headphones’ own storage remains unverified.
 - The command inventory for Zik 2 firmware 2.05 lists current preset, bypass, counter, track and input queries. The original ProducerModeActivity and ParametricEQFragment send a boolean when toggling preset bypass. ZikXmlParser.loadByPass decodes the returned bypass attribute. Local playback and headset data collection require the existing Bluetooth permission.
 - The legacy app’s NoiseCalculateService requests the phone microphone. In NoiseCancellationFragment, setInternalNoiseText derives the displayed inside value from the same input using fixed offsets for each mode. Older Zik 2 clients sometimes received a value of −1 from the separate firmware noise query. Exposing a calibrated ear-level measurement would require independent acoustic verification.
 
@@ -48,13 +67,19 @@ The Sound screen has direct ANC, Off and Street controls. Each shortcut verifies
 | Headphone status | Battery, charging status when reported, firmware version |
 | Noise control | On/off, two cancellation strengths, two Street Mode strengths, off, separate call-time setting |
 | Equalizer | On/off, the full thumb EQ wheel, seven shortcuts, Smart Audio Tuning, and a five-band frequency/Q/gain editor |
-| Concert Hall | On/off, room type, speaker angle |
-| Headset preferences | Head detection, automatic Bluetooth connection, auto power-off |
-| Local profiles | Save and recall recognized, readable sound settings together |
+| Concert Hall | Visual room and speaker-angle editor with confirmed on/off state |
+| Headset preferences | Head detection, automatic Bluetooth connection, auto power-off, headset name, caller announcements and wired travel mode |
+| Local profiles | Save settings and optional EQ drafts, apply track rules, import and export backups |
 
-A setting change goes through the headphone control channel. For settings the Zik 2 can report, the app reads the setting back and checks it. The five-band editor sends all 15 parameters after **Apply** and waits for a matching command acknowledgment. Individual bands have no verified readback. The editor opens a local draft or flat template and describes the source. **Save draft** stays on the phone. Profiles save readable settings separately from this draft.
+A setting change goes through the headphone control channel. For settings the Zik 2 can report, the app reads the setting back and checks it. The five-band editor sends all 15 parameters after **Apply** and waits for a matching command acknowledgment. Individual bands have no verified readback. The editor opens a local draft or flat template and describes the source. **Save draft** stays on the phone. When saving a named profile, choose whether to include the saved local five-band draft.
 
-The owner reported that 0.1.0 worked with their Galaxy S25 and Zik 2.0. The 0.3.0 wheel and headset-data queries have been tested in software. They still need testing on the physical headset. The release focuses on local headphone controls.
+The owner reported that 0.1.0 worked with their Galaxy S25 and Zik 2.0. 0.9.0 was tested with Android 15 framework simulation and protocol fixtures. The physical S25 and headset still need to confirm playback metadata, audible tuning, caller announcements and the wired travel transition.
+
+## Release verification
+
+The 0.9.0 APK has package ID `dev.jeremiah.zik2`, version code 9 and SHA-256 `07739721976a4f40b3b2f8fff67d0028085577d87e45e981f2dae3e4f6d9edda`. Versions 0.4.0 through 0.8.0 were built and signed individually. Package and certificate checks passed for the full upgrade chain and for direct updates from 0.1.0, 0.2.0 and 0.3.0. The only manifest permission is `android.permission.BLUETOOTH_CONNECT`.
+
+Eight JVM suites cover protocol framing, feature writes and readback, five-band tuning, wheel calibration, preset bypass, track matching, headset tools and Concert Hall. Android 15 simulation exercised the Activity, foreground lifecycle, actual document-provider streams, demo controls, profile recall and large type. The simulation entry point is **Try demo**. The hardware boundary is `Headset.Link`: physical sessions use `BluetoothLink` and demo sessions use `DemoLink`.
 
 ## Build and test
 
@@ -62,7 +87,7 @@ Open the source directory in Android Studio with Android SDK Platform 35 and JDK
 
 The APK delivered with this project was built with the included Bash script, Android SDK Platform 35, Build Tools 35.0.0, JDK 21 and Python 3. For a locally signed build, set `ANDROID_HOME` and `ZIK_KEYSTORE` to your SDK and keystore paths, respectively, then run `bash build.sh`. The Android signer prompts for the keystore password. Use `ZIK_PASSFILE` for unattended local builds. Android requires the same signer to install one build as an update to another.
 
-Run `bash test.sh` for the Java protocol, headset and parametric EQ tests. The source structure is shared by the Android Studio and direct SDK builds.
+Run `bash test.sh` for the Java protocol and model suites. The `android-test` directory contains the Android 15 interface and lifecycle tests, including the simulated Bluetooth, file picker, hardware tools and rule flows. In a configured Gradle environment use `gradle testDebugUnitTest`. The interface tests render views at phone size, including 320dp width and 140% font size. The source structure is shared by the Android Studio and direct SDK builds.
 
 | Component | File |
 | --- | --- |

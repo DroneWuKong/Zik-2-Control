@@ -7,8 +7,8 @@ android {
         applicationId 'dev.jeremiah.zik2'
         minSdk 31
         targetSdk 35
-        versionCode 4
-        versionName '0.4.0'
+        versionCode 9
+        versionName '0.9.0'
     }
     sourceSets.main {
         manifest.srcFile 'AndroidManifest.xml'
@@ -16,8 +16,20 @@ android {
         res.srcDirs = ['res']
         assets.srcDirs = ['assets']
     }
+    sourceSets.test.java.srcDirs = ['android-test']
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            systemProperty 'zik.screens', file("$buildDir/reports/zik-ui").absolutePath
+        }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
 }
