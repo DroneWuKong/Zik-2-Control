@@ -963,6 +963,7 @@ public final class MainActivity extends Activity {
     sectionTitle(body, "Headset settings", "headset");
     LinearLayout settings = surface(body, CARD, 0);
     for (Headset.Feature f : Headset.features()) if (!sound(f)) featureRow(settings, f);
+    setting(settings, "Headset tools", "Name, voice & travel", this::deviceTools).setEnabled(!busy && inspector != null);
     sectionTitle(body, "Playback & presets", "eq");
     LinearLayout media = surface(body, CARD, 0);
     setting(media, "Read headset data", "Track, input & preset", this::readHeadsetData)
@@ -973,6 +974,54 @@ public final class MainActivity extends Activity {
     refresh.setEnabled(!busy);
     if (!demo) setting(options, "Connection details", "View log", this::details);
     setting(options, demo ? "Exit demo" : "Disconnect", "", this::disconnect);
+  }
+
+  private void deviceTools() {
+    if (inspector == null || busy) return;
+    final int menuGeneration = generation;
+    DeviceToolsUi.show(this, inspector, new DeviceToolsUi.Host() {
+      @Override public void run(String label, DeviceToolsUi.Job job, DeviceToolsUi.Done done, boolean travel) {
+        if (generation != menuGeneration || busy || headset == null) return;
+        busy = true;
+        status = label;
+        render(true);
+        io.execute(() -> {
+          try {
+            String result = job.run();
+            post(menuGeneration, () -> {
+              if (travel) {
+                boolean simulated = demo;
+                endSession();
+                status = simulated ? "Demo travel mode ended the simulated connection." :
+                    "Travel mode acknowledged. Use the audio cable. Reconnect in Bluetooth settings to return.";
+                render(false);
+              } else {
+                busy = false;
+                status = "";
+                render(true);
+                if (done != null) done.accept(result);
+              }
+            });
+          } catch (Exception ex) {
+            post(menuGeneration, () -> {
+              if (linkLost()) {
+                lost(travel ? "Travel mode could not be confirmed. Reconnect in Bluetooth settings." : message(ex));
+                return;
+              }
+              busy = false;
+              status = label + " could not be confirmed. " + message(ex);
+              render(true);
+            });
+          }
+        });
+      }
+      @Override public void renamed(String name) {
+        if (generation != menuGeneration) return;
+        deviceName = name;
+        if (!demo) connectionPrefs().edit().putString("name", name).apply();
+        render(true);
+      }
+    });
   }
 
   private void featureRow(LinearLayout group, String id) {

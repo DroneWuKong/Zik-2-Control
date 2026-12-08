@@ -78,6 +78,26 @@ final class BluetoothLink implements Headset.Link, Closeable {
     record("Acknowledged " + endpoint);
   }
 
+  @Override
+  public void action(String endpoint) throws IOException {
+    record("Requesting " + endpoint);
+    try {
+      timed(
+          () -> {
+            protocol.action(endpoint);
+            return null;
+          },
+          6);
+    } catch (IOException ex) {
+      // Android can report a remote RFCOMM shutdown as IOException rather than EOF.
+      // Switching to travel mode may cut the socket before its matching answer arrives.
+      if ("/api/flight_mode/enable".equals(endpoint) && !(ex instanceof ZikProtocol.Rejected))
+        close();
+      throw ex;
+    }
+    record("Acknowledged " + endpoint);
+  }
+
   private interface Exchange<T> {
     T run() throws IOException;
   }

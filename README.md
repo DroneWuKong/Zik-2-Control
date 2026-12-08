@@ -1,6 +1,6 @@
-# Internal 0.6.0 milestone
+# Internal 0.7.0 milestone
 
-Profile file transfers. Includes the earlier milestones from this series.
+Headset device tools. Includes the earlier milestones from this series.
 
 # Zik 2 Control for Android
 

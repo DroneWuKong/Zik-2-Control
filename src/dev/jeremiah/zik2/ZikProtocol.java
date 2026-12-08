@@ -33,6 +33,13 @@ public final class ZikProtocol {
   private static final int HEADER_SIZE = 3;
   private static final int XML_HEADER_SIZE = 4;
 
+  /** The peer delivered a complete matching answer and explicitly rejected the command. */
+  static final class Rejected extends IOException {
+    Rejected(String detail) {
+      super(detail);
+    }
+  }
+
   private final DataInputStream input;
   private final OutputStream output;
   private final XmlFragments xmlFragments = new XmlFragments();
@@ -81,6 +88,14 @@ public final class ZikProtocol {
     request(endpoint, "set", argument);
   }
 
+  /** Zik actions use a distinct path and carry no ?arg field. */
+  public synchronized void action(String endpoint) throws IOException {
+    if (endpoint == null || !(endpoint.endsWith("/enable") || endpoint.endsWith("/disable"))) {
+      throw new IllegalArgumentException("Expected a Zik enable or disable action");
+    }
+    request(endpoint, endpoint.substring(endpoint.lastIndexOf('/') + 1), null);
+  }
+
   private Element request(String endpoint, String method, String argument) throws IOException {
     if (!opened) throw new IOException("Zik session is not open");
     if (endpoint == null || !endpoint.startsWith("/api/") || endpoint.indexOf('?') >= 0) {
@@ -110,8 +125,7 @@ public final class ZikProtocol {
       if (reply.hasAttribute("error")) {
         String error = reply.getAttribute("error");
         if (!"false".equalsIgnoreCase(error) && !"0".equals(error)) {
-          throw new IOException(
-              "Zik rejected " + path + (error.isEmpty() ? "" : " (" + error + ")"));
+          throw new Rejected("Zik rejected " + path + (error.isEmpty() ? "" : " (" + error + ")"));
         }
       }
       return reply;

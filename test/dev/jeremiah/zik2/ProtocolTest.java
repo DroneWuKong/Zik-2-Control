@@ -20,6 +20,7 @@ public final class ProtocolTest {
 
   public static void main(String[] args) throws Exception {
     readsAndWritesAcrossFragmentedFrames();
+    deviceActionsHaveNoArgumentOrSetSuffix();
     assemblesMultipartMessages();
     malformedMultipartSequencesFail();
     errorsDoNotConfirmWrites();
@@ -63,6 +64,35 @@ public final class ProtocolTest {
                 request("GET " + NOISE + "/set?arg=anc&value=2"),
                 request("GET " + NOISE + "/get"))),
         "request bytes");
+  }
+
+  private static void deviceActionsHaveNoArgumentOrSetSuffix() throws Exception {
+    String tts = "/api/software/tts", travel = "/api/flight_mode";
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+    ZikProtocol session =
+        new ZikProtocol(
+            fragmented(
+                join(
+                    ACK,
+                    xml("<answer path='" + tts + "/disable'/>"),
+                    xml("<answer path='" + tts + "/enable'/>"),
+                    xml("<answer path='" + travel + "/enable'/>"),
+                    xml("<answer path='" + travel + "/disable' error='unavailable'/>"))),
+            output);
+    session.open();
+    session.action(tts + "/enable");
+    session.action(travel + "/enable");
+    expectIo("rejected", () -> session.action(travel + "/disable"));
+    check(
+        Arrays.equals(
+            output.toByteArray(),
+            join(
+                new byte[] {0, 3, 0},
+                request("GET " + tts + "/enable"),
+                request("GET " + travel + "/enable"),
+                request("GET " + travel + "/disable"))),
+        "exact bare action frame");
+    expectIo(null, () -> opened(ACK).action(travel + "/enable"));
   }
 
   private static void assemblesMultipartMessages() throws Exception {
