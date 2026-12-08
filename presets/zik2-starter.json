@@ -1,0 +1,21 @@
+{
+  "format": "zik2-control.profiles",
+  "version": 1,
+  "scope": "headset",
+  "profiles": [
+    {
+      "name": "Reference",
+      "settings": {
+        "eq_enabled": "true",
+        "parametric_curve": "80,180,900,2500,8000,0.8,1,1,1,0.8,0,0,0,0,0"
+      }
+    },
+    {
+      "name": "Gentle bass",
+      "settings": {
+        "eq_enabled": "true",
+        "parametric_curve": "80,180,900,2500,8000,0.8,1,1,1,0.8,3,0,0,0,0"
+      }
+    }
+  ]
+}

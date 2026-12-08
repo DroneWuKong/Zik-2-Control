@@ -4,6 +4,19 @@ A physical Galaxy S25 running Android 17 and app 0.9.0 read **2.01** from the he
 
 [Parrot’s Zik downloads](https://www.parrot.com/en/support/documentation/zik) · [Verified direct Parrot 2.05 file](https://www.parrot.com/assets/s3fs-public/2021-09/zik_release_2.05.plf)
 
+## Working with stock 2.05
+
+The active research target is 2.05. The latest physical readback from this pair is 2.01. The stock image can be checked locally and the firmware tools run without a headset.
+
+| Task | Result |
+| --- | --- |
+| [Prepare the stock update](docs/stock-205-update.md) | Identify the exact Parrot file and confirm the main firmware reading after installation. |
+| [Inspect music, calls and ANC](docs/firmware-205-audio.md) | Read the music and microphone routing and compare all three noise-control resources in the package. |
+| [Design a feedback sound](docs/firmware-205-cues.md) | Generate and listen to original menu, volume and shutdown sounds using the stock formats and durations. |
+| [Try the community-inspired EQ pack](presets/README.md) | Compare a zero-gain reference and a modest bass boost using five-band EQ on the headset. |
+
+[Owner requests and the evidence for ear-cup preset selection](docs/community-requests.md)
+
 ## Observations on the physical 2.01 headset
 
 | Read | Galaxy S25, Android 17, Zik 2 Control 0.9.0 |

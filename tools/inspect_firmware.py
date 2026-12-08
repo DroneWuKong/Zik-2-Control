@@ -56,7 +56,8 @@ def read_wave(name, payload):
     }
 
 
-def inspect_package(data, origin, files, tracks, packages, depth=0):
+def iter_package_files(data, origin, packages=None, depth=0):
+    """Yield named files recursively. Optionally collect package versions as they are read."""
     if depth > 8:
         raise ValueError(f"{origin}: packages nested too deeply")
     if len(data) < HEADER.size:
@@ -66,7 +67,8 @@ def inspect_package(data, origin, files, tracks, packages, depth=0):
         raise ValueError(f"{origin}: expected PLF v12 with standard section headers")
     if fields[-1] != len(data):
         raise ValueError(f"{origin}: declared package size differs from file length")
-    packages.append({"container": origin, "version": ".".join(map(str, fields[9:12]))})
+    if packages is not None:
+        packages.append({"container": origin, "version": ".".join(map(str, fields[9:12]))})
     offset = HEADER.size
     while offset < len(data):
         if len(data) - offset < SECTION.size:
@@ -85,14 +87,19 @@ def inspect_package(data, origin, files, tracks, packages, depth=0):
             name = raw_name.decode("utf-8")
             if not separator or not name or not name.isprintable():
                 raise ValueError(f"{origin}: invalid named file entry")
-            files.append(name)
-            if name.lower().endswith(".wav"):
-                tracks.append(read_wave(name, content))
-            elif name.lower().endswith(".plf"):
-                inspect_package(content, name, files, tracks, packages, depth + 1)
+            yield name, content
+            if name.lower().endswith(".plf"):
+                yield from iter_package_files(content, name, packages, depth + 1)
         elif kind == 0 and payload.startswith(b"PLF!"):
-            inspect_package(payload, f"{origin}/nested@{offset}", files, tracks, packages, depth + 1)
+            yield from iter_package_files(payload, f"{origin}/nested@{offset}", packages, depth + 1)
         offset = next_offset
+
+
+def inspect_package(data, origin, files, tracks, packages, depth=0):
+    for name, content in iter_package_files(data, origin, packages, depth):
+        files.append(name)
+        if name.lower().endswith(".wav"):
+            tracks.append(read_wave(name, content))
 
 
 def wav_table(tracks):

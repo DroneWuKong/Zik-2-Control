@@ -50,6 +50,7 @@ public class ProfileLibraryTest {
   private static final class Spy implements Headset.Link {
     final DemoLink demo = new DemoLink();
     List<String> commands = new ArrayList<>();
+    List<String> arguments = new ArrayList<>();
 
     public Map<String, String> get(String endpoint, String tag) throws IOException {
       commands.add(endpoint);
@@ -58,7 +59,33 @@ public class ProfileLibraryTest {
 
     public void set(String endpoint, String argument) throws IOException {
       commands.add(endpoint);
+      arguments.add(argument);
       demo.set(endpoint, argument);
+    }
+  }
+
+  @Test
+  public void starterPackImportsAppliesToDemoAndExportsBothCurves() throws Exception {
+    Map<String, JSONObject> pack;
+    try (InputStream file = new FileInputStream("presets/zik2-starter.json")) {
+      pack = ProfileBackup.decode(file);
+    }
+    SharedPreferences profiles = store(true);
+    profiles.edit().clear().commit();
+    assertEquals(2, ProfileBackup.merge(profiles, pack).added);
+    assertEquals(2, ProfileBackup.merge(profiles, pack).existing);
+    Map<String, JSONObject> exported = ProfileBackup.decode(
+        new ByteArrayInputStream(ProfileBackup.encode(profiles.getAll(), true)));
+    assertEquals(new HashSet<>(Arrays.asList("Reference", "Gentle bass")), exported.keySet());
+    for (String name : exported.keySet()) {
+      String bass = name.equals("Gentle bass") ? "3" : "0";
+      String expected = "80,180,900,2500,8000,0.8,1,1,1,0.8," + bass + ",0,0,0,0";
+      Spy spy = new Spy();
+      Headset headset = new Headset(spy);
+      assertEquals(2, ProducerProfiles.apply(exported.get(name), headset, headset::setParametricCurve));
+      assertEquals(Arrays.asList(Parametric.ENDPOINT, "/api/audio/equalizer/enabled/set",
+          "/api/audio/equalizer/enabled/get"), spy.commands);
+      assertEquals(Arrays.asList(expected, "true"), spy.arguments);
     }
   }
 
