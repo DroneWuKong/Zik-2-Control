@@ -4,3 +4,12 @@ build/
 local.properties
 *.p12
 *.jks
+*.keystore
+*.pfx
+*.key
+*.pk8
+*.pem
+keystore.properties
+.env
+.env.*
+*.idsig

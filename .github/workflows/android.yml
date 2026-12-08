@@ -1,0 +1,65 @@
+name: Android
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Test protocol and models
+        run: bash test.sh
+
+      - name: Install Android SDK 35
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+
+      - name: Build debug APK and run Android unit tests
+        run: gradle --no-daemon --stacktrace assembleDebug testDebugUnitTest
+
+      - name: Verify Android test discovery
+        shell: python
+        run: |
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          sources = Path("android-test/dev/jeremiah/zik2")
+          expected = {p.stem for p in sources.glob("*.java") if "@Test" in p.read_text()}
+          output = Path("build/test-results/testDebugUnitTest")
+          reports = [ElementTree.parse(p).getroot() for p in output.glob("TEST-*.xml")]
+          ran = {suite.attrib["name"].split(".")[-1] for suite in reports}
+          missing = sorted(expected - ran)
+          if not expected or missing:
+              raise SystemExit(f"Missing Android test suites: {missing or 'no test sources found'}")
+          count = sum(int(suite.attrib["tests"]) for suite in reports)
+          print(f"Android JUnit ran {count} tests across {len(ran)} suites.")
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: zik-2-control-debug
+          path: build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload Android test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-results
+          path: |
+            build/reports/tests/testDebugUnitTest/
+            build/reports/zik-ui/
+          if-no-files-found: ignore

@@ -1,8 +1,20 @@
 # Parrot Zik 2 firmware findings
 
-The owner reports firmware **2.01** on their Galaxy S25 and working audio. Parrot lists **2.05** for Zik 2. I could retrieve the 2.05 image from Parrot’s assets server. The download button on its English support page returned an HTML 404 page. I could not verify a 2.01 image or a manufacturer changelog covering 2.01 through 2.05. An exact feature or sound-quality comparison between the releases remains open.
+A physical Galaxy S25 running Android 17 and app 0.9.0 read **2.01** from the headset’s firmware field. Parrot lists **2.05** for Zik 2. During this investigation Parrot’s assets server served the 2.05 image. The download button on its English support page returned an HTML 404 page. A stock 2.01 image and a manufacturer changelog covering 2.01 through 2.05 remain unverified. An exact feature or sound-quality comparison between the releases remains open.
 
 [Parrot’s Zik downloads](https://www.parrot.com/en/support/documentation/zik) · [Verified direct Parrot 2.05 file](https://www.parrot.com/assets/s3fs-public/2021-09/zik_release_2.05.plf)
+
+## Observations on the physical 2.01 headset
+
+| Read | Galaxy S25, Android 17, Zik 2 Control 0.9.0 |
+| --- | --- |
+| System controls | Head detection on, auto-connect on, auto power off 30 minutes |
+| Concert Hall | Enabled, living room, 120° |
+| Playback | The app initially logged I/O errors. A later snapshot returned track title, artist, album, playing status and A2DP input on the same app and firmware versions. |
+| Preset state | The later snapshot returned active ID 0, bypass off and sync counter 0. This provides no positive preset ID for a recall test. |
+| Battery | The recorded battery queries returned I/O errors. A physical battery percentage remains unconfirmed. |
+
+Version 0.9.0 logged only the exception class for several errors, so the physical cause of the intermittent reads remains unknown.
 
 ## Evidence from the 2.05 image
 
@@ -18,7 +30,7 @@ The hash identifies the file examined here. I did not find a manufacturer-publis
 
 [Independent Zik 2 firmware analysis](https://www.dpin.de/nf/computer-it-nerdine-geek/geraete-devices-toys/parrot-zik2/firmware/) · [Archived community command inventory](https://github.com/kradhub/zik2ctl/blob/master/doc/zik2_api_list)
 
-## What 0.9.2 can do on 2.01
+## App 0.9.2 inspection and recall
 
 **Headset → Firmware details** makes three read requests. It asks for the main firmware, PIC firmware and voice pack, the active onboard preset ID, and the headset’s raw volume. The volume scale has no verified mapping to percent or decibels. The report also lists the controls with readable values from the current session. **Copy** copies the report. A missing value records a gap in observation.
 
@@ -26,6 +38,6 @@ The hash identifies the file examined here. I did not find a manufacturer-publis
 
 The archived Parrot 1.91 Android client uses the activation command with an ID and enable flag. Its preset creation flow first programs the five-band EQ and Concert Hall, then submits the preset name and optional track tags. Whether the 2.01 headset can create and retain a new named preset from our app still needs a hardware check. A useful persistence test would save a named preset, record the returned ID, reconnect, then select that ID and read it back.
 
-The app release installs on the phone. During this investigation I inspected the downloadable image offline. No image was sent to the user’s headphones.
+The physical observations above came from app 0.9.0. App 0.9.2 passed 11 JVM suites and 54 Android framework simulation tests. Its firmware report and recall of a positive ID still need physical confirmation. The 0.9.2 APK installs on the phone, and the firmware image was inspected offline.
 
 [Parrot’s Zik 2 user guide, Producer mode and presets](https://www.parrot.com/assets/s3fs-public/2021-09/zik-2_user-guide_uk.pdf)
