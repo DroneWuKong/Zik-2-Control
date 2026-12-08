@@ -1,8 +1,10 @@
 package dev.jeremiah.zik2;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public final class HeadsetTest {
@@ -31,6 +33,7 @@ public final class HeadsetTest {
   }
 
   public static void main(String[] args) throws Exception {
+    quickNoiseWritesAndReadback();
     Headset demo = new Headset(new DemoLink());
     equal("72%", demo.battery());
     equal("2.05", demo.firmware());
@@ -88,5 +91,37 @@ public final class HeadsetTest {
 
     System.out.println(
         "Headset features passed: " + count + " choices, readback, calibrated gains, mismatch");
+  }
+
+  private static void quickNoiseWritesAndReadback() throws IOException {
+    DemoLink backend = new DemoLink();
+    List<String> transactions = new ArrayList<>();
+    Headset device =
+        new Headset(
+            new Headset.Link() {
+              public Map<String, String> get(String endpoint, String tag) throws IOException {
+                transactions.add(endpoint);
+                return backend.get(endpoint, tag);
+              }
+
+              public void set(String endpoint, String arg) throws IOException {
+                transactions.add(endpoint);
+                backend.set(endpoint, arg);
+              }
+            });
+    NoiseShortcuts.State reading = NoiseShortcuts.apply(device, "aoc,2");
+    equal("aoc,2", reading.mode);
+    equal("true", reading.enabled);
+    if (transactions.size() != 4) throw new AssertionError("Expected four focused noise commands");
+    reading = NoiseShortcuts.apply(device, "off,0");
+    equal("false", reading.enabled);
+    equal("aoc,2", reading.mode); // Disabling the effect preserves its remembered setting.
+    reading = NoiseShortcuts.apply(device, "anc,1");
+    equal("true", reading.enabled);
+    equal("anc,1", reading.mode);
+    for (String endpoint : transactions) {
+      if (!endpoint.startsWith("/api/audio/noise_control/") || endpoint.contains("/phone_mode/"))
+        throw new AssertionError("Shortcut touched an unrelated setting " + endpoint);
+    }
   }
 }

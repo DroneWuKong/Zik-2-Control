@@ -7,7 +7,7 @@ platform=${ZIK_ANDROID_JAR:-$ANDROID_HOME/platforms/android-35/android.jar}
 out=${ZIK_OUT:-$project/build}
 mkdir -p "$out/classes" "$out/dex" "$out/tests"
 "$build_tools/aapt2" compile --dir "$project/res" -o "$out/resources.zip"
-"$build_tools/aapt2" link --manifest "$project/AndroidManifest.xml" -I "$platform" -o "$out/resources.apk" "$out/resources.zip"
+"$build_tools/aapt2" link -A "$project/assets" --manifest "$project/AndroidManifest.xml" -I "$platform" -o "$out/resources.apk" "$out/resources.zip"
 mapfile -t java_sources < <(find "$project/src" -name '*.java' | sort)
 java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -bootclasspath "$build_tools/core-lambda-stubs.jar:$platform" -d "$out/classes" "${java_sources[@]}"
 java -m jdk.jartool/sun.tools.jar.Main --create --file "$out/classes.jar" -C "$out/classes" .

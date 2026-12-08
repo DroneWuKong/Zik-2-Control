@@ -10,10 +10,12 @@ import android.bluetooth.BluetoothManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -27,13 +29,14 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
-  private static final int PAPER = 0xfff7f4ee,
-      INK = 0xff202a25,
-      MUTED = 0xff526259,
-      ACCENT = 0xff8c4628,
-      CARD = 0xff293933,
-      LIGHT = 0xfff8eee1,
-      LINE = 0xffdddcd3;
+  private static final int PAPER = 0xff0d1117,
+      INK = 0xffedf2f6,
+      MUTED = 0xffa3b1be,
+      ACCENT = 0xff65e0c2,
+      CARD = 0xff161d25,
+      LINE = 0xff2c3842;
+  private Typeface headingFont;
+  private ConsoleArt.Dial batteryDial;
   private final ExecutorService io = Executors.newSingleThreadExecutor();
   private final Map<String, String> values = new HashMap<>(), errors = new HashMap<>();
   private LinearLayout root, body;
@@ -41,6 +44,14 @@ public final class MainActivity extends Activity {
   private String deviceName = "", battery = "", firmware = "", status = "", tab = "Sound";
   private String deviceKey = "", lastTrace = "";
   private boolean demo, busy;
+  private boolean reconnectAfterPermission;
+  private String lastAnc = "anc,1", lastStreet = "aoc,1";
+  private static final long BATTERY_INTERVAL_MS = 60_000L;
+  private final Handler main = new Handler(Looper.getMainLooper());
+  private final Runnable batteryTick = this::pollBattery;
+  private long lastBatteryRead;
+  private boolean foreground, batteryPollInFlight;
+  private TextView batteryLabel;
   private int generation;
   private BluetoothLink transport;
   private Headset headset;
@@ -51,6 +62,13 @@ public final class MainActivity extends Activity {
     root = column();
     root.setBackgroundColor(PAPER);
     setContentView(root);
+    if (getWindow().getInsetsController() != null)
+      getWindow()
+          .getInsetsController()
+          .setSystemBarsAppearance(
+              0,
+              android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                  | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
     root.setOnApplyWindowInsetsListener(
         (view, insets) -> {
           android.graphics.Insets bars =
@@ -63,6 +81,20 @@ public final class MainActivity extends Activity {
   }
 
   @Override
+  protected void onResume() {
+    super.onResume();
+    foreground = true;
+    scheduleBatteryPoll();
+  }
+
+  @Override
+  protected void onPause() {
+    foreground = false;
+    main.removeCallbacks(batteryTick);
+    super.onPause();
+  }
+
+  @Override
   protected void onDestroy() {
     endSession();
     io.shutdownNow();
@@ -71,6 +103,11 @@ public final class MainActivity extends Activity {
 
   private void endSession() {
     generation++;
+    main.removeCallbacks(batteryTick);
+    batteryPollInFlight = false;
+    lastBatteryRead = 0L;
+    lastAnc = "anc,1";
+    lastStreet = "aoc,1";
     if (transport != null) {
       lastTrace = transport.diagnostics();
       transport.close();
@@ -101,25 +138,32 @@ public final class MainActivity extends Activity {
     refresh();
   }
 
-  private void picker() {
+  private SharedPreferences connectionPrefs() {
+    return getSharedPreferences("connection", MODE_PRIVATE);
+  }
+
+  private void picker(boolean reconnect) {
     if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
         != PackageManager.PERMISSION_GRANTED) {
+      reconnectAfterPermission = reconnect;
       requestPermissions(new String[] {Manifest.permission.BLUETOOTH_CONNECT}, 4);
       return;
     }
-    listPaired();
+    listPaired(reconnect);
   }
 
   @Override
   public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
     super.onRequestPermissionsResult(code, permissions, grants);
     if (code != 4) return;
-    if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) listPaired();
+    boolean reconnect = reconnectAfterPermission;
+    reconnectAfterPermission = false;
+    if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) listPaired(reconnect);
     else {
       status = "Allow Nearby devices to choose your paired headphones.";
       render(true);
       if (!shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT)) {
-        new AlertDialog.Builder(this)
+        dialog()
             .setTitle("Nearby devices permission")
             .setMessage(
                 "Open Permissions in the app settings and allow Nearby devices to connect to the"
@@ -138,7 +182,7 @@ public final class MainActivity extends Activity {
   }
 
   @SuppressLint("MissingPermission")
-  private void listPaired() {
+  private void listPaired(boolean reconnect) {
     BluetoothManager mgr = getSystemService(BluetoothManager.class);
     BluetoothAdapter adapter = mgr == null ? null : mgr.getAdapter();
     if (adapter == null || !adapter.isEnabled()) {
@@ -146,6 +190,18 @@ public final class MainActivity extends Activity {
       return;
     }
     List<BluetoothDevice> devices = new ArrayList<>(adapter.getBondedDevices());
+    if (reconnect) {
+      String address = connectionPrefs().getString("address", "");
+      for (BluetoothDevice device : devices) {
+        if (device.getAddress().equalsIgnoreCase(address)) {
+          connect(device);
+          return;
+        }
+      }
+      connectionPrefs().edit().remove("address").remove("name").apply();
+      status = "Your last headset is no longer paired. Choose a paired headset to connect.";
+      render(true);
+    }
     if (devices.isEmpty()) {
       showPairHelp();
       return;
@@ -157,7 +213,7 @@ public final class MainActivity extends Activity {
     String[] names = new String[devices.size()];
     for (int i = 0; i < names.length; i++)
       names[i] = name(devices.get(i)) + "\n" + devices.get(i).getAddress();
-    new AlertDialog.Builder(this)
+    dialog()
         .setTitle("Choose your paired Zik 2")
         .setItems(names, (dlg, i) -> connect(devices.get(i)))
         .setNeutralButton("Bluetooth settings", (d, w) -> bluetoothSettings())
@@ -176,7 +232,7 @@ public final class MainActivity extends Activity {
   }
 
   private void showPairHelp() {
-    new AlertDialog.Builder(this)
+    dialog()
         .setTitle("Pair your Zik 2")
         .setMessage(
             "In Bluetooth settings, turn on Bluetooth and pair Parrot Zik 2.0. Return here and"
@@ -206,6 +262,11 @@ public final class MainActivity extends Activity {
                 gen,
                 () -> {
                   headset = model;
+                  connectionPrefs()
+                      .edit()
+                      .putString("address", deviceKey)
+                      .putString("name", deviceName)
+                      .apply();
                   refresh();
                 });
           } catch (Exception ex) {
@@ -245,6 +306,53 @@ public final class MainActivity extends Activity {
     endSession();
     status = "Disconnected. " + reason;
     render(false);
+  }
+
+  private void scheduleBatteryPoll() {
+    main.removeCallbacks(batteryTick);
+    if (!foreground || headset == null || batteryPollInFlight) return;
+    long elapsed = SystemClock.elapsedRealtime() - lastBatteryRead;
+    main.postDelayed(batteryTick, Math.max(0L, BATTERY_INTERVAL_MS - elapsed));
+  }
+
+  private void pollBattery() {
+    if (!foreground || headset == null || batteryPollInFlight) return;
+    if (busy) {
+      main.postDelayed(batteryTick, BATTERY_INTERVAL_MS);
+      return;
+    }
+    final Headset model = headset;
+    final int gen = generation;
+    batteryPollInFlight = true;
+    io.execute(
+        () -> {
+          String reading;
+          try {
+            reading = model.battery();
+          } catch (Exception e) {
+            reading = "Unavailable";
+          }
+          final String result = reading;
+          post(
+              gen,
+              () -> {
+                batteryPollInFlight = false;
+                if (linkLost()) {
+                  lost("The headphones stopped responding.");
+                  return;
+                }
+                lastBatteryRead = SystemClock.elapsedRealtime();
+                battery = result;
+                if (batteryLabel != null) bindBattery(batteryLabel);
+                scheduleBatteryPoll();
+              });
+        });
+  }
+
+  private void bindBattery(TextView label) {
+    batteryLabel = label;
+    if (batteryDial != null) batteryDial.setBattery(battery);
+    label.setText(battery.isEmpty() ? "Reading battery…" : "Battery  " + battery);
   }
 
   private void refresh() {
@@ -288,6 +396,8 @@ public final class MainActivity extends Activity {
                 errors.clear();
                 errors.putAll(failed);
                 battery = finalLevel;
+                lastBatteryRead = SystemClock.elapsedRealtime();
+                rememberStrength(values.get(NoiseShortcuts.MODE.id));
                 firmware = fw;
                 busy = false;
                 status =
@@ -298,7 +408,54 @@ public final class MainActivity extends Activity {
                             + (failed.size() == 1 ? "" : "s")
                             + " could not be read.";
                 render(true);
+                scheduleBatteryPoll();
               });
+        });
+  }
+
+  private void rememberStrength(String mode) {
+    if ("anc,1".equals(mode) || "anc,2".equals(mode)) lastAnc = mode;
+    if ("aoc,1".equals(mode) || "aoc,2".equals(mode)) lastStreet = mode;
+  }
+
+  private void applyQuickNoise(String requested) {
+    final Headset model = headset;
+    if (busy || model == null) return;
+    final int gen = generation;
+    busy = true;
+    status = "Changing noise control…";
+    render(true);
+    io.execute(
+        () -> {
+          try {
+            NoiseShortcuts.State reading = NoiseShortcuts.apply(model, requested);
+            post(
+                gen,
+                () -> {
+                  values.put(NoiseShortcuts.MODE.id, reading.mode);
+                  values.put(NoiseShortcuts.ENABLED.id, reading.enabled);
+                  errors.remove(NoiseShortcuts.MODE.id);
+                  errors.remove(NoiseShortcuts.ENABLED.id);
+                  rememberStrength(reading.mode);
+                  busy = false;
+                  status = "";
+                  render(true);
+                });
+          } catch (Exception e) {
+            post(
+                gen,
+                () -> {
+                  if (linkLost()) {
+                    lost(message(e));
+                    return;
+                  }
+                  values.remove(NoiseShortcuts.MODE.id);
+                  values.remove(NoiseShortcuts.ENABLED.id);
+                  busy = false;
+                  status = "Couldn’t confirm noise control. " + message(e);
+                  render(true);
+                });
+          }
         });
   }
 
@@ -312,7 +469,7 @@ public final class MainActivity extends Activity {
       labels[i] = choice.label;
       if (choice.id.equals(current)) checked = i;
     }
-    AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle(f.label);
+    AlertDialog.Builder dialog = dialog().setTitle(f.label);
     dialog
         .setSingleChoiceItems(
             labels,
@@ -379,130 +536,293 @@ public final class MainActivity extends Activity {
     return v;
   }
 
+  private void drawConnectActions(LinearLayout parent) {
+    if (busy) {
+      button(parent, "Cancel connection", false, this::disconnect);
+      return;
+    }
+    boolean remembered = !connectionPrefs().getString("address", "").isEmpty();
+    if (remembered) {
+      String lastName = connectionPrefs().getString("name", "Parrot Zik 2.0");
+      button(parent, "Reconnect to " + lastName, true, () -> picker(true));
+    }
+    button(parent, "Choose paired headphones", !remembered, () -> picker(false));
+    button(parent, "Try demo", false, this::startDemo);
+  }
+
+  private void drawQuickControls(LinearLayout parent) {
+    String mode = values.get(NoiseShortcuts.MODE.id);
+    String enabled = values.get(NoiseShortcuts.ENABLED.id);
+    boolean active = "true".equals(enabled);
+    boolean off = "false".equals(enabled) || active && "off,0".equals(mode);
+    String summary =
+        enabled == null
+            ? (busy ? "Reading…" : "Unavailable")
+            : off ? "Off" : valueLabel(NoiseShortcuts.MODE);
+    LinearLayout panel = surface(parent, CARD, 14);
+    LinearLayout heading = row(panel);
+    sectionGlyph(heading, "meter");
+    TextView headingText = text(heading, "Noise control", 18, INK, true);
+    headingText.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+    TextView state = text(heading, summary, 12, MUTED, false);
+    state.setGravity(Gravity.END);
+    space(panel, 12);
+    LinearLayout controls = row(panel);
+    controls.setPadding(dp(4), dp(4), dp(4), dp(4));
+    controls.setBackground(outline(PAPER, 8, LINE));
+    addQuickButton(controls, "ANC", lastAnc, active && mode != null && mode.startsWith("anc,"));
+    addQuickButton(controls, "Off", "off,0", off);
+    addQuickButton(
+        controls, "Street", lastStreet, active && mode != null && mode.startsWith("aoc,"));
+  }
+
+  private void addQuickButton(LinearLayout group, String label, String mode, boolean selected) {
+    Button b = makeButton(label, selected, () -> applyQuickNoise(mode));
+    if (!selected) b.setBackground(ripple(bg(PAPER, 6)));
+    b.setMinHeight(dp(48));
+    b.setMinimumHeight(dp(48));
+    b.setSelected(selected);
+    b.setEnabled(!busy);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+    lp.setMargins(dp(1), 0, dp(1), 0);
+    group.addView(b, lp);
+  }
+
   private void render(boolean keepScroll) {
     int old = keepScroll && scroller != null ? scroller.getScrollY() : 0;
     root.removeAllViews();
+    batteryLabel = null;
+    batteryDial = null;
+    boolean linked = headset != null;
+    drawTopBar(linked);
     scroller = new ScrollView(this);
     scroller.setFillViewport(true);
-    root.addView(scroller);
+    scroller.setVerticalScrollBarEnabled(false);
+    root.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
     body = column();
-    body.setPadding(dp(20), dp(18), dp(20), dp(28));
+    body.setPadding(dp(18), dp(14), dp(18), dp(22));
     scroller.addView(body);
-    text(body, "Zik 2 Control", 30, INK, true);
-    space(body, 14);
-    LinearLayout hero = column();
-    hero.setPadding(dp(20), dp(18), dp(20), dp(18));
-    hero.setBackground(bg(CARD, 18));
-    body.addView(hero);
-    boolean linked = headset != null;
     if (!linked) {
-      text(hero, busy ? "Connecting" : "Headphones", 15, 0xffd9c4ac, false);
-      space(hero, 6);
-      text(hero, busy ? deviceName : "Parrot Zik 2.0", 27, LIGHT, true);
-      space(hero, 6);
-      text(
-          hero,
-          busy
-              ? status
-              : "Pair the headphones in your phone’s Bluetooth settings, then select them here.",
-          16,
-          LIGHT,
-          false);
-      space(body, 18);
-      if (busy) button(body, "Cancel connection", false, this::disconnect);
-      else {
-        button(body, "Choose paired headphones", true, this::picker);
-        button(body, "Try demo", false, this::startDemo);
-      }
-      if (!status.isEmpty() && !busy) {
+      drawWelcome();
+    } else {
+      drawDevice();
+      if (!status.isEmpty()) {
         space(body, 8);
-        text(body, status, 15, ACCENT, false);
-        if (!lastTrace.isEmpty()) button(body, "Connection details", false, this::details);
+        TextView line = text(body, status, 13, MUTED, false);
+        line.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
       }
-      return;
+      space(body, 14);
+      if (tab.equals("Sound")) drawSound();
+      else if (tab.equals("Headset")) drawHeadset();
+      else drawProfiles();
+      drawNavigation();
     }
-    text(
-        hero,
-        demo ? "Demo · simulated headset" : "Connected · " + deviceName,
-        15,
-        0xffead4b9,
-        true);
-    space(hero, 6);
-    text(hero, battery.isEmpty() ? "Reading battery…" : "Battery  " + battery, 28, LIGHT, true);
-    if (!firmware.isEmpty()) {
-      space(hero, 3);
-      text(hero, "Firmware  " + firmware, 14, 0xffdce5d9, false);
-    }
-    if (demo) {
-      space(hero, 4);
-      text(hero, "Changes apply to the demo only.", 14, LIGHT, false);
-    }
-    space(body, 10);
-    LinearLayout tabs = row(body);
-    for (String item : new String[] {"Sound", "Headset", "Profiles"}) {
-      Button t =
-          makeButton(
-              item,
-              item.equals(tab),
-              () -> {
-                tab = item;
-                render(false);
-              });
-      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
-      p.setMargins(0, 0, dp(3), 0);
-      tabs.addView(t, p);
-    }
-    space(body, 8);
-    if (!status.isEmpty()) {
-      TextView t = text(body, status, 14, MUTED, false);
-      t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-      space(body, 6);
-    }
-    if (tab.equals("Profiles")) drawProfiles();
-    else {
-      LinearLayout group = column();
-      group.setBackground(bg(Color.WHITE, 14));
-      body.addView(group);
-      for (Headset.Feature f : Headset.features())
-        if (sound(f) == tab.equals("Sound")) {
-          View cell =
-              setting(
-                  group,
-                  f.label,
-                  valueLabel(f),
-                  () -> {
-                    if (errors.containsKey(f.id)) {
-                      new AlertDialog.Builder(this)
-                          .setTitle(f.label)
-                          .setMessage(errors.get(f.id))
-                          .setPositiveButton("Refresh", (d, w) -> refresh())
-                          .setNegativeButton("Close", null)
-                          .show();
-                    } else choose(f);
-                  });
-          cell.setEnabled(!busy);
-        }
-    }
-    if (tab.equals("Sound")) {
-      View advanced =
-          setting(
-              body,
-              "Five-band parametric EQ",
-              "Edit frequency, Q and gain",
-              () ->
-                  ParametricEditor.show(
-                      this, demo, demo ? "demo" : deviceKey, this::applyParametric));
-      advanced.setEnabled(!busy);
-    }
-    if (tab.equals("Headset") && !demo) button(body, "Connection details", false, this::details);
-    space(body, 12);
-    LinearLayout actions = row(body);
-    Button refresh = makeButton("Refresh", false, this::refresh);
-    refresh.setEnabled(!busy);
-    actions.addView(refresh);
-    actions.addView(makeButton(demo ? "Exit demo" : "Disconnect", false, this::disconnect));
     ScrollView current = scroller;
     current.post(() -> current.scrollTo(0, old));
+  }
+
+  private void drawTopBar(boolean linked) {
+    LinearLayout bar = row(root);
+    bar.setMinimumHeight(dp(58));
+    bar.setPadding(dp(19), dp(4), dp(19), dp(4));
+    View mark = ConsoleArt.icon(this, "meter", ACCENT);
+    mark.setPadding(dp(5), dp(5), dp(5), dp(5));
+    mark.setBackground(outline(0xff142c2b, 8, 0xff29534d));
+    bar.addView(mark, dp(30), dp(30));
+    gap(bar, 9);
+    TextView title = text(bar, "Zik 2 Control", 21, INK, true);
+    title.setTypeface(displayFont());
+    title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+    String label = demo ? "Demo" : linked ? "Connected" : busy ? "Connecting" : "Disconnected";
+    LinearLayout indicator = row(bar);
+    indicator.setPadding(dp(8), dp(5), dp(9), dp(5));
+    int light = demo ? 0xffb7b8f2 : linked ? ACCENT : MUTED;
+    indicator.setBackground(
+        outline(
+            demo ? 0xff252536 : linked ? 0xff142c29 : 0xff191f26,
+            16,
+            demo ? 0xff403e56 : linked ? 0xff2a4d46 : LINE));
+    View dot = new View(this);
+    dot.setBackground(bg(light, 8));
+    indicator.addView(dot, dp(6), dp(6));
+    gap(indicator, 6);
+    text(indicator, label, 12, light, true);
+    rule(root);
+  }
+
+  private void drawWelcome() {
+    LinearLayout hero = heroCard();
+    hero.setGravity(Gravity.CENTER_HORIZONTAL);
+    hero.setPadding(dp(22), dp(22), dp(22), dp(23));
+    ConsoleArt.Dial dial = ConsoleArt.dial(this);
+    hero.addView(dial, dp(128), dp(128));
+    space(hero, 12);
+    TextView device = text(hero, busy ? deviceName : "Parrot Zik 2.0", 36, INK, true);
+    device.setGravity(Gravity.CENTER);
+    device.setTypeface(displayFont());
+    space(hero, 8);
+    TextView hint =
+        text(
+            hero,
+            busy ? status : "Pair the headphones in Bluetooth settings, then choose them below.",
+            15,
+            MUTED,
+            false);
+    hint.setGravity(Gravity.CENTER);
+    space(hero, 16);
+    drawConnectActions(hero);
+    if (!status.isEmpty() && !busy) {
+      space(body, 12);
+      text(body, status, 14, INK, false);
+      if (!lastTrace.isEmpty()) button(body, "Connection details", false, this::details);
+    }
+  }
+
+  private LinearLayout heroCard() {
+    LinearLayout hero = column();
+    GradientDrawable fill =
+        new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR, new int[] {0xff1b2b33, 0xff18212b, 0xff131a22});
+    fill.setCornerRadius(dp(16));
+    fill.setStroke(dp(1), 0xff33454e);
+    hero.setBackground(fill);
+    body.addView(hero);
+    return hero;
+  }
+
+  private void drawDevice() {
+    LinearLayout hero = heroCard();
+    hero.setPadding(dp(17), dp(14), dp(12), dp(14));
+    LinearLayout content = row(hero);
+    LinearLayout info = column();
+    content.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+    TextView heading =
+        text(info, deviceName.isEmpty() ? "Parrot Zik 2.0" : deviceName, 30, INK, true);
+    heading.setTypeface(displayFont());
+    space(info, 5);
+    bindBattery(text(info, "", 16, INK, true));
+    if (!firmware.isEmpty()) {
+      space(info, 3);
+      TextView fw = text(info, "Firmware  " + firmware, 12, MUTED, false);
+      fw.setTypeface(Typeface.MONOSPACE);
+    }
+    if (demo) {
+      space(info, 5);
+      text(info, "Simulated headset", 12, 0xffb7b8f2, false);
+    }
+    int dialSize = getResources().getConfiguration().screenWidthDp < 355 ? 74 : 96;
+    batteryDial = ConsoleArt.dial(this);
+    batteryDial.setBattery(battery);
+    content.addView(batteryDial, dp(dialSize), dp(dialSize));
+  }
+
+  private void drawSound() {
+    drawQuickControls(body);
+    sectionTitle(body, "Equalizer", "eq");
+    LinearLayout eq = surface(body, CARD, 0);
+    featureRow(eq, "eq_enabled");
+    featureRow(eq, "thumb");
+    View editor =
+        setting(
+            eq,
+            "Five-band parametric EQ",
+            "Edit bands",
+            () ->
+                ParametricEditor.show(
+                    this, demo, demo ? "demo" : deviceKey, this::applyParametric));
+    editor.setEnabled(!busy);
+    featureRow(eq, "eq_smart_tune");
+    sectionTitle(body, "Concert Hall", "space");
+    LinearLayout spatial = surface(body, CARD, 0);
+    featureRow(spatial, "concert_enabled");
+    featureRow(spatial, "concert_room");
+    featureRow(spatial, "concert_angle");
+    sectionTitle(body, "Noise settings", "meter");
+    LinearLayout noise = surface(body, CARD, 0);
+    featureRow(noise, "noise_mode");
+    featureRow(noise, "noise_phone_mode");
+    featureRow(noise, "noise_enabled");
+  }
+
+  private void drawHeadset() {
+    sectionTitle(body, "Headset settings", "headset");
+    LinearLayout settings = surface(body, CARD, 0);
+    for (Headset.Feature f : Headset.features()) if (!sound(f)) featureRow(settings, f);
+    sectionTitle(body, "Connection", "bluetooth");
+    LinearLayout options = surface(body, CARD, 0);
+    View refresh = setting(options, "Refresh", "Read settings", this::refresh);
+    refresh.setEnabled(!busy);
+    if (!demo) setting(options, "Connection details", "View log", this::details);
+    setting(options, demo ? "Exit demo" : "Disconnect", "", this::disconnect);
+  }
+
+  private void featureRow(LinearLayout group, String id) {
+    for (Headset.Feature f : Headset.features())
+      if (f.id.equals(id)) {
+        featureRow(group, f);
+        return;
+      }
+  }
+
+  private void featureRow(LinearLayout group, Headset.Feature f) {
+    View cell =
+        setting(
+            group,
+            f.label,
+            valueLabel(f),
+            () -> {
+              if (errors.containsKey(f.id))
+                dialog()
+                    .setTitle(f.label)
+                    .setMessage(errors.get(f.id))
+                    .setPositiveButton("Refresh", (d, w) -> refresh())
+                    .setNegativeButton("Close", null)
+                    .show();
+              else choose(f);
+            });
+    cell.setEnabled(!busy);
+  }
+
+  private void drawNavigation() {
+    rule(root);
+    LinearLayout nav = row(root);
+    nav.setGravity(Gravity.CENTER);
+    nav.setBackgroundColor(0xff10161c);
+    for (String target : new String[] {"Sound", "Headset", "Profiles"}) {
+      boolean selected = target.equals(tab);
+      int color = selected ? ACCENT : MUTED;
+      LinearLayout item = column();
+      item.setGravity(Gravity.CENTER);
+      item.setMinimumHeight(dp(60));
+      item.setPadding(0, dp(6), 0, dp(6));
+      item.setFocusable(true);
+      item.setSelected(selected);
+      item.setContentDescription(target);
+      item.setBackground(ripple(bg(0xff10161c, 8)));
+      item.setOnClickListener(
+          v -> {
+            if (!target.equals(tab)) {
+              tab = target;
+              render(false);
+            }
+          });
+      LinearLayout indicator = row(item);
+      indicator.setGravity(Gravity.CENTER);
+      indicator.setMinimumWidth(dp(54));
+      if (selected) indicator.setBackground(bg(0xff19342f, 12));
+      indicator.addView(
+          ConsoleArt.icon(this, target.toLowerCase(Locale.ROOT), color), dp(22), dp(22));
+      TextView label = text(item, target, 12, color, selected);
+      label.setGravity(Gravity.CENTER);
+      label.setOnClickListener(v -> item.performClick());
+      nav.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+  }
+
+  private AlertDialog.Builder dialog() {
+    int id = getResources().getIdentifier("ZikDialog", "style", getPackageName());
+    return new AlertDialog.Builder(
+        this, id != 0 ? id : android.R.style.Theme_Material_Dialog_Alert);
   }
 
   private void applyParametric(String argument) {
@@ -549,13 +869,13 @@ public final class MainActivity extends Activity {
   private void details() {
     String lines = transport == null ? lastTrace : transport.diagnostics();
     String report =
-        "Zik 2 Control 0.1.0 · Android "
+        "Zik 2 Control 0.2.0 · Android "
             + android.os.Build.VERSION.RELEASE
             + " · "
             + android.os.Build.MODEL
             + "\n"
             + lines;
-    new AlertDialog.Builder(this)
+    dialog()
         .setTitle("Connection details")
         .setMessage(report)
         .setPositiveButton("Close", null)
@@ -574,22 +894,29 @@ public final class MainActivity extends Activity {
   }
 
   private void drawProfiles() {
-    text(body, "Local sound profiles", 20, INK, true);
-    space(body, 4);
+    LinearLayout options = surface(body, CARD, 16);
+    LinearLayout header = row(options);
+    sectionGlyph(header, "profiles");
+    text(header, "Local sound profiles", 19, INK, true);
+    space(options, 8);
     text(
-        body,
-        "Save the sound settings the headset can report. The five-band EQ draft is stored in its"
-            + " editor.",
-        15,
+        options,
+        "Save a combination of noise, EQ and Concert Hall settings on this phone.",
+        14,
         MUTED,
         false);
-    Button save = button(body, "Save current settings", true, this::saveProfile);
+    space(options, 5);
+    Button save = button(options, "Save current settings", true, this::saveProfile);
     save.setEnabled(!busy && !values.isEmpty());
     List<String> names = new ArrayList<>(profiles().getAll().keySet());
     Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
-    for (String n : names) {
-      View v = setting(body, n, "Open", () -> profileActions(n));
-      v.setEnabled(!busy);
+    if (!names.isEmpty()) {
+      sectionTitle(body, "Saved profiles", "profiles");
+      LinearLayout saved = surface(body, CARD, 0);
+      for (String n : names) {
+        View v = setting(saved, n, "Open", () -> profileActions(n));
+        v.setEnabled(!busy);
+      }
     }
   }
 
@@ -619,10 +946,12 @@ public final class MainActivity extends Activity {
       return;
     }
     EditText input = new EditText(this);
+    input.setTextColor(INK);
+    input.setHintTextColor(MUTED);
     input.setSingleLine(true);
     input.setHint("Profile name");
     input.setMaxLines(1);
-    new AlertDialog.Builder(this)
+    dialog()
         .setTitle("Save sound profile")
         .setMessage(params.length() + " recognized sound settings will be saved.")
         .setView(input)
@@ -637,7 +966,7 @@ public final class MainActivity extends Activity {
                     render(true);
                   };
               if (profiles().contains(n))
-                new AlertDialog.Builder(this)
+                dialog()
                     .setTitle("Replace “" + n + "”?")
                     .setPositiveButton("Replace", (dd, ww) -> commit.run())
                     .setNegativeButton("Cancel", null)
@@ -649,7 +978,7 @@ public final class MainActivity extends Activity {
   }
 
   private void profileActions(String name) {
-    new AlertDialog.Builder(this)
+    dialog()
         .setTitle(name)
         .setMessage(
             demo
@@ -660,7 +989,7 @@ public final class MainActivity extends Activity {
         .setNeutralButton(
             "Delete",
             (d, w) ->
-                new AlertDialog.Builder(this)
+                dialog()
                     .setTitle("Delete “" + name + "”?")
                     .setPositiveButton(
                         "Delete",
@@ -717,82 +1046,151 @@ public final class MainActivity extends Activity {
         });
   }
 
-  private int dp(float n) {
-    return Math.round(n * getResources().getDisplayMetrics().density);
+  private Typeface displayFont() {
+    if (headingFont == null) {
+      int id =
+          getResources().getIdentifier("barlow_semicondensed_semibold", "font", getPackageName());
+      headingFont =
+          id != 0
+              ? getResources().getFont(id)
+              : Typeface.create("sans-serif-condensed-medium", Typeface.NORMAL);
+    }
+    return headingFont;
   }
 
-  private GradientDrawable bg(int c, int r) {
-    GradientDrawable g = new GradientDrawable();
-    g.setColor(c);
-    g.setCornerRadius(dp(r));
-    return g;
+  private int dp(float value) {
+    return Math.round(value * getResources().getDisplayMetrics().density);
+  }
+
+  private GradientDrawable bg(int color, int radius) {
+    GradientDrawable shape = new GradientDrawable();
+    shape.setColor(color);
+    shape.setCornerRadius(dp(radius));
+    return shape;
+  }
+
+  private GradientDrawable outline(int color, int radius, int border) {
+    GradientDrawable shape = bg(color, radius);
+    shape.setStroke(dp(1), border);
+    return shape;
+  }
+
+  private android.graphics.drawable.RippleDrawable ripple(android.graphics.drawable.Drawable fill) {
+    return new android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(0x3065e0c2), fill, null);
   }
 
   private LinearLayout column() {
-    LinearLayout l = new LinearLayout(this);
-    l.setOrientation(LinearLayout.VERTICAL);
-    return l;
+    LinearLayout group = new LinearLayout(this);
+    group.setOrientation(LinearLayout.VERTICAL);
+    return group;
   }
 
-  private LinearLayout row(LinearLayout p) {
-    LinearLayout l = new LinearLayout(this);
-    l.setGravity(Gravity.CENTER_VERTICAL);
-    p.addView(l);
-    return l;
+  private LinearLayout row(LinearLayout parent) {
+    LinearLayout group = new LinearLayout(this);
+    group.setGravity(Gravity.CENTER_VERTICAL);
+    parent.addView(group);
+    return group;
   }
 
-  private void space(LinearLayout p, int h) {
-    p.addView(new View(this), 1, dp(h));
+  private void space(LinearLayout parent, int height) {
+    parent.addView(new View(this), 1, dp(height));
   }
 
-  private TextView text(LinearLayout p, String label, int size, int color, boolean bold) {
+  private void gap(LinearLayout parent, int width) {
+    parent.addView(new View(this), dp(width), 1);
+  }
+
+  private void rule(LinearLayout parent) {
+    View line = new View(this);
+    line.setBackgroundColor(LINE);
+    parent.addView(line, -1, dp(1));
+  }
+
+  private LinearLayout surface(LinearLayout parent, int color, int padding) {
+    LinearLayout panel = column();
+    panel.setBackground(outline(color, 14, LINE));
+    panel.setClipToOutline(true);
+    panel.setPadding(dp(padding), dp(padding), dp(padding), dp(padding));
+    parent.addView(panel);
+    return panel;
+  }
+
+  private TextView text(LinearLayout p, String s, int size, int color, boolean strong) {
     TextView t = new TextView(this);
-    t.setText(label);
+    t.setText(s);
     t.setTextSize(size);
     t.setTextColor(color);
-    if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+    t.setIncludeFontPadding(false);
+    if (strong) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
     p.addView(t);
     return t;
+  }
+
+  private void sectionGlyph(LinearLayout p, String name) {
+    p.addView(ConsoleArt.icon(this, name, ACCENT), dp(19), dp(19));
+    gap(p, 8);
+  }
+
+  private void sectionTitle(LinearLayout p, String title, String icon) {
+    space(p, 20);
+    LinearLayout h = row(p);
+    sectionGlyph(h, icon);
+    text(h, title, 19, INK, true);
+    space(p, 8);
   }
 
   private Button makeButton(String label, boolean primary, Runnable run) {
     Button b = new Button(this);
     b.setText(label);
     b.setAllCaps(false);
-    b.setTextColor(primary ? Color.WHITE : INK);
+    b.setTextSize(15);
+    b.setLetterSpacing(0.005f);
+    b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
     b.setMinWidth(0);
     b.setMinimumWidth(0);
-    b.setPadding(dp(10), dp(4), dp(10), dp(4));
-    b.setMinHeight(dp(48));
-    b.setTextSize(15);
-    b.setBackgroundTintList(
-        android.content.res.ColorStateList.valueOf(primary ? 0xff90502f : 0xffe6e6dc));
+    b.setMinHeight(dp(49));
+    b.setMinimumHeight(dp(49));
+    b.setPadding(dp(12), dp(8), dp(12), dp(8));
+    b.setStateListAnimator(null);
+    b.setBackgroundTintList(null);
+    b.setBackground(ripple(primary ? bg(ACCENT, 9) : outline(0xff202a34, 9, 0xff35424d)));
+    b.setTextColor(
+        new android.content.res.ColorStateList(
+            new int[][] {{-android.R.attr.state_enabled}, {}},
+            new int[] {primary ? 0xff37574e : 0xff86929c, primary ? 0xff09251e : INK}));
     b.setOnClickListener(v -> run.run());
     return b;
   }
 
   private Button button(LinearLayout p, String label, boolean primary, Runnable run) {
     Button b = makeButton(label, primary, run);
-    p.addView(b, new LinearLayout.LayoutParams(-1, -2));
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+    lp.topMargin = dp(7);
+    p.addView(b, lp);
     return b;
   }
 
   private View setting(LinearLayout group, String name, String value, Runnable action) {
-    LinearLayout l = column();
-    l.setPadding(dp(15), dp(10), dp(15), dp(10));
-    l.setMinimumHeight(dp(60));
-    l.setGravity(Gravity.CENTER_VERTICAL);
-    android.util.TypedValue tv = new android.util.TypedValue();
-    getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
-    l.setBackgroundResource(tv.resourceId);
-    text(l, name, 16, INK, true);
-    text(l, value, 14, MUTED, false);
-    l.setFocusable(true);
-    l.setOnClickListener(v -> action.run());
-    group.addView(l);
-    View divider = new View(this);
-    divider.setBackgroundColor(LINE);
-    group.addView(divider, -1, 1);
-    return l;
+    if (group.getChildCount() > 0) rule(group);
+    LinearLayout cell = new LinearLayout(this);
+    cell.setGravity(Gravity.CENTER_VERTICAL);
+    cell.setMinimumHeight(dp(53));
+    cell.setPadding(dp(14), dp(10), dp(12), dp(10));
+    cell.setFocusable(true);
+    cell.setBackground(ripple(bg(CARD, 0)));
+    TextView label = text(cell, name, 15, INK, true);
+    label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.30f));
+    if (!value.isEmpty()) {
+      gap(cell, 7);
+      TextView v = text(cell, value, 13, "On".equals(value) ? ACCENT : MUTED, false);
+      v.setGravity(Gravity.END);
+      v.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+    }
+    gap(cell, 5);
+    cell.addView(ConsoleArt.icon(this, "chevron", 0xff81919e), dp(14), dp(16));
+    cell.setOnClickListener(v -> action.run());
+    group.addView(cell);
+    return cell;
   }
 }

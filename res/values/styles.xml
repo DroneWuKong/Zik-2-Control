@@ -1,11 +1,26 @@
 <resources>
- <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-    <item name="android:fontFamily">sans</item>
-    <item name="android:colorAccent">#9A4926</item>
-    <item name="android:windowBackground">#F7F4EE</item>
-    <item name="android:statusBarColor">#F7F4EE</item>
-    <item name="android:navigationBarColor">#F7F4EE</item>
-    <item name="android:windowLightStatusBar">true</item>
-    <item name="android:windowLightNavigationBar">true</item>
- </style>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#65E0C2</item>
+        <item name="android:colorControlActivated">#65E0C2</item>
+        <item name="android:textColorPrimary">#EDF2F6</item>
+        <item name="android:textColorSecondary">#A3B1BE</item>
+        <item name="android:windowBackground">#0D1117</item>
+        <item name="android:statusBarColor">#0D1117</item>
+        <item name="android:navigationBarColor">#10161C</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:alertDialogTheme">@style/ZikDialog</item>
+    </style>
+    <style name="ZikDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_surface</item>
+        <item name="android:colorAccent">#65E0C2</item>
+        <item name="android:colorControlActivated">#65E0C2</item>
+        <item name="android:colorBackground">#161D25</item>
+        <item name="android:textColorPrimary">#EDF2F6</item>
+        <item name="android:textColorSecondary">#A3B1BE</item>
+        <item name="android:backgroundDimAmount">0.72</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+    </style>
 </resources>
