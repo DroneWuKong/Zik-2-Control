@@ -36,6 +36,10 @@ public final class MainActivity extends Activity {
       CARD = 0xff161d25,
       LINE = 0xff2c3842;
   private Typeface headingFont;
+  private String releaseName;
+  private HeadsetInspector inspector;
+  private int stagedRadius = -1, stagedAngle;
+  private int previewRadius, previewAngle;
   private ConsoleArt.Dial batteryDial;
   private final ExecutorService io = Executors.newSingleThreadExecutor();
   private final Map<String, String> values = new HashMap<>(), errors = new HashMap<>();
@@ -59,6 +63,11 @@ public final class MainActivity extends Activity {
   @Override
   public void onCreate(Bundle saved) {
     super.onCreate(saved);
+    try {
+      releaseName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+    } catch (PackageManager.NameNotFoundException ex) {
+      releaseName = "";
+    }
     root = column();
     root.setBackgroundColor(PAPER);
     setContentView(root);
@@ -114,6 +123,9 @@ public final class MainActivity extends Activity {
     }
     transport = null;
     headset = null;
+    inspector = null;
+    stagedRadius = -1;
+    stagedAngle = 0;
     demo = false;
     busy = false;
     status = "";
@@ -134,7 +146,13 @@ public final class MainActivity extends Activity {
     endSession();
     demo = true;
     deviceName = "Parrot Zik 2.0";
-    headset = new Headset(new DemoLink());
+    DemoLink link = new DemoLink();
+    headset = new Headset(link);
+    inspector = new HeadsetInspector(link);
+    if (previewRadius > 0) {
+      stagedRadius = previewRadius;
+      stagedAngle = previewAngle;
+    }
     refresh();
   }
 
@@ -262,6 +280,7 @@ public final class MainActivity extends Activity {
                 gen,
                 () -> {
                   headset = model;
+                  inspector = new HeadsetInspector(link);
                   connectionPrefs()
                       .edit()
                       .putString("address", deviceKey)
@@ -496,6 +515,7 @@ public final class MainActivity extends Activity {
                 gen,
                 () -> {
                   values.put(f.id, actual);
+                  if ("thumb".equals(f.id)) stagedRadius = -1;
                   errors.remove(f.id);
                   busy = false;
                   if (!choice.id.equals(actual))
@@ -605,7 +625,8 @@ public final class MainActivity extends Activity {
     if (!linked) {
       drawWelcome();
     } else {
-      drawDevice();
+      if (tab.equals("Sound")) drawStudioHeader(true);
+      else drawDevice();
       if (!status.isEmpty()) {
         space(body, 8);
         TextView line = text(body, status, 13, MUTED, false);
@@ -630,9 +651,12 @@ public final class MainActivity extends Activity {
     mark.setBackground(outline(0xff142c2b, 8, 0xff29534d));
     bar.addView(mark, dp(30), dp(30));
     gap(bar, 9);
-    TextView title = text(bar, "Zik 2 Control", 21, INK, true);
+    LinearLayout identity = column();
+    bar.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
+    TextView title = text(identity, "Zik 2 Control", 19, INK, true);
     title.setTypeface(displayFont());
-    title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+    TextView version = text(identity, releaseName, 12, MUTED, false);
+    version.setTypeface(Typeface.MONOSPACE);
     String label = demo ? "Demo" : linked ? "Connected" : busy ? "Connecting" : "Disconnected";
     LinearLayout indicator = row(bar);
     indicator.setPadding(dp(8), dp(5), dp(9), dp(5));
@@ -650,32 +674,58 @@ public final class MainActivity extends Activity {
     rule(root);
   }
 
+  private void drawStudioHeader(boolean linked) {
+    if (!linked) {
+      LinearLayout bar = row(body);
+      View marker = new View(this);
+      marker.setBackground(bg(ACCENT, 2));
+      bar.addView(marker, dp(18), dp(3));
+      gap(bar, 8);
+      text(bar, "Parrot Zik 2.0", 15, MUTED, true);
+    }
+    TextView heading = text(body, "Sound studio", linked ? 38 : 48, INK, true);
+    heading.setTypeface(displayFont());
+    if (linked) {
+      LinearLayout info = row(body);
+      info.setGravity(Gravity.CENTER_VERTICAL);
+      TextView charge = text(info, "", 14, ACCENT, true);
+      bindBattery(charge);
+      if (!firmware.isEmpty()) {
+        gap(info, 12);
+        TextView fw = text(info, "Firmware  " + firmware, 13, MUTED, false);
+        fw.setTypeface(Typeface.MONOSPACE);
+      }
+    }
+  }
+
   private void drawWelcome() {
-    LinearLayout hero = heroCard();
-    hero.setGravity(Gravity.CENTER_HORIZONTAL);
-    hero.setPadding(dp(22), dp(22), dp(22), dp(23));
-    ConsoleArt.Dial dial = ConsoleArt.dial(this);
-    hero.addView(dial, dp(128), dp(128));
-    space(hero, 12);
-    TextView device = text(hero, busy ? deviceName : "Parrot Zik 2.0", 36, INK, true);
-    device.setGravity(Gravity.CENTER);
-    device.setTypeface(displayFont());
-    space(hero, 8);
-    TextView hint =
-        text(
-            hero,
-            busy ? status : "Pair the headphones in Bluetooth settings, then choose them below.",
-            15,
-            MUTED,
-            false);
-    hint.setGravity(Gravity.CENTER);
-    space(hero, 16);
-    drawConnectActions(hero);
+    drawStudioHeader(false);
+    space(body, 8);
+    text(
+        body,
+        busy ? status : "Connect your headphones or explore the sound wheel below.",
+        15,
+        MUTED,
+        false);
+    drawConnectActions(body);
     if (!status.isEmpty() && !busy) {
-      space(body, 12);
+      space(body, 8);
       text(body, status, 14, INK, false);
       if (!lastTrace.isEmpty()) button(body, "Connection details", false, this::details);
     }
+    space(body, 16);
+    body.addView(
+        new SoundWheelView(
+            this,
+            previewRadius,
+            previewAngle,
+            true,
+            ThumbWheel::gains,
+            (r, a) -> {
+              previewRadius = r;
+              previewAngle = a;
+            },
+            null));
   }
 
   private LinearLayout heroCard() {
@@ -717,6 +767,20 @@ public final class MainActivity extends Activity {
   }
 
   private void drawSound() {
+    int[] initial = wheelPosition();
+    body.addView(
+        new SoundWheelView(
+            this,
+            initial[0],
+            initial[1],
+            !busy,
+            ThumbWheel::gains,
+            (r, a) -> {
+              stagedRadius = r;
+              stagedAngle = a;
+            },
+            this::applyWheel));
+    space(body, 12);
     drawQuickControls(body);
     sectionTitle(body, "Equalizer", "eq");
     LinearLayout eq = surface(body, CARD, 0);
@@ -732,6 +796,7 @@ public final class MainActivity extends Activity {
                     this, demo, demo ? "demo" : deviceKey, this::applyParametric));
     editor.setEnabled(!busy);
     featureRow(eq, "eq_smart_tune");
+    setting(eq, "Compare headset preset", "A/B", () -> comparePreset(null)).setEnabled(!busy);
     sectionTitle(body, "Concert Hall", "space");
     LinearLayout spatial = surface(body, CARD, 0);
     featureRow(spatial, "concert_enabled");
@@ -744,10 +809,144 @@ public final class MainActivity extends Activity {
     featureRow(noise, "noise_enabled");
   }
 
+  private int[] wheelPosition() {
+    if (stagedRadius >= 0) return new int[] {stagedRadius, stagedAngle};
+    int[] current = ThumbWheel.parse(values.get("thumb"));
+    return current == null ? new int[] {0, 0} : current;
+  }
+
+  private void applyWheel(int radius, int angle) {
+    final Headset model = headset;
+    if (busy || model == null) return;
+    final int gen = generation;
+    stagedRadius = radius;
+    stagedAngle = angle;
+    busy = true;
+    status = "Applying wheel position…";
+    render(true);
+    io.execute(
+        () -> {
+          try {
+            String actual = model.setThumb(radius, angle);
+            post(
+                gen,
+                () -> {
+                  values.put("thumb", actual);
+                  errors.remove("thumb");
+                  stagedRadius = -1;
+                  busy = false;
+                  status =
+                      demo
+                          ? "Demo wheel position applied."
+                          : "Headset confirmed the wheel position.";
+                  if ("false".equals(values.get("eq_enabled")))
+                    status += " Turn on Equalizer to hear it.";
+                  render(true);
+                });
+          } catch (Exception ex) {
+            post(
+                gen,
+                () -> {
+                  if (linkLost()) {
+                    lost(message(ex));
+                    return;
+                  }
+                  busy = false;
+                  values.remove("thumb");
+                  status = "Wheel position unconfirmed. " + message(ex);
+                  render(true);
+                });
+          }
+        });
+  }
+
+  private void comparePreset(Boolean requested) {
+    final HeadsetInspector reader = inspector;
+    if (reader == null || busy) return;
+    final int gen = generation;
+    busy = true;
+    status = requested == null ? "Reading preset bypass…" : "Switching preset comparison…";
+    render(true);
+    io.execute(
+        () -> {
+          try {
+            boolean bypass =
+                requested == null ? reader.readPresetBypass() : reader.setPresetBypass(requested);
+            post(
+                gen,
+                () -> {
+                  busy = false;
+                  status =
+                      requested == null
+                          ? ""
+                          : bypass ? "Headset preset bypassed." : "Headset preset enabled.";
+                  render(true);
+                  if (requested == null)
+                    dialog()
+                        .setTitle("Compare headset preset")
+                        .setSingleChoiceItems(
+                            new String[] {"Hear preset", "Bypass preset"},
+                            bypass ? 1 : 0,
+                            (d, which) -> {
+                              d.dismiss();
+                              if ((which == 1) != bypass) comparePreset(which == 1);
+                            })
+                        .setNegativeButton("Close", null)
+                        .show();
+                });
+          } catch (IOException ex) {
+            post(
+                gen,
+                () -> {
+                  if (linkLost()) {
+                    lost(message(ex));
+                    return;
+                  }
+                  busy = false;
+                  status = "Preset bypass unconfirmed. " + message(ex);
+                  render(true);
+                });
+          }
+        });
+  }
+
+  private void readHeadsetData() {
+    final HeadsetInspector reader = inspector;
+    if (reader == null || busy) return;
+    final int gen = generation;
+    busy = true;
+    status = "Reading playback and preset data…";
+    render(true);
+    io.execute(
+        () -> {
+          String report = reader.snapshot();
+          post(
+              gen,
+              () -> {
+                if (linkLost()) {
+                  lost("The headphones stopped responding.");
+                  return;
+                }
+                busy = false;
+                status = "";
+                render(true);
+                dialog()
+                    .setTitle(demo ? "Demo headset data" : "Headset data")
+                    .setMessage(report)
+                    .setPositiveButton("Close", null)
+                    .show();
+              });
+        });
+  }
+
   private void drawHeadset() {
     sectionTitle(body, "Headset settings", "headset");
     LinearLayout settings = surface(body, CARD, 0);
     for (Headset.Feature f : Headset.features()) if (!sound(f)) featureRow(settings, f);
+    sectionTitle(body, "Playback & presets", "eq");
+    LinearLayout media = surface(body, CARD, 0);
+    setting(media, "Read headset data", "Track, input & preset", this::readHeadsetData)
+        .setEnabled(!busy);
     sectionTitle(body, "Connection", "bluetooth");
     LinearLayout options = surface(body, CARD, 0);
     View refresh = setting(options, "Refresh", "Read settings", this::refresh);
@@ -869,7 +1068,9 @@ public final class MainActivity extends Activity {
   private void details() {
     String lines = transport == null ? lastTrace : transport.diagnostics();
     String report =
-        "Zik 2 Control 0.2.0 · Android "
+        "Zik 2 Control "
+            + releaseName
+            + " · Android "
             + android.os.Build.VERSION.RELEASE
             + " · "
             + android.os.Build.MODEL
@@ -925,11 +1126,8 @@ public final class MainActivity extends Activity {
     for (Headset.Feature f : Headset.features())
       if (sound(f)) {
         String id = values.get(f.id);
-        for (Headset.Choice c : f.choices)
-          if (c.id.equals(id)) {
-            out.put(f.id, c.id);
-            break;
-          }
+        Headset.Choice choice = Headset.choiceFor(f, id);
+        if (choice != null) out.put(f.id, choice.id);
       }
     return out;
   }
@@ -1024,14 +1222,13 @@ public final class MainActivity extends Activity {
             List<Headset.Feature> ordered = new ArrayList<>(Headset.features());
             ordered.sort(Comparator.comparing(f -> f.id.endsWith("_enabled")));
             for (Headset.Feature f : ordered)
-              if (sound(f) && cfg.has(f.id))
-                for (Headset.Choice c : f.choices)
-                  if (c.id.equals(cfg.optString(f.id))) {
-                    if (!c.id.equals(model.apply(f, c)))
-                      throw new IOException(f.label + " readback differs");
-                    changed++;
-                    break;
-                  }
+              if (sound(f) && cfg.has(f.id)) {
+                Headset.Choice choice = Headset.choiceFor(f, cfg.optString(f.id));
+                if (choice == null) continue;
+                if (!choice.id.equals(model.apply(f, choice)))
+                  throw new IOException(f.label + " readback differs");
+                changed++;
+              }
           } catch (Exception ex) {
             result = changed + " settings confirmed before the profile stopped. " + message(ex);
           }
@@ -1041,7 +1238,10 @@ public final class MainActivity extends Activity {
               () -> {
                 Toast.makeText(this, feedback, Toast.LENGTH_LONG).show();
                 if (linkLost()) lost(feedback);
-                else refresh();
+                else {
+                  stagedRadius = -1;
+                  refresh();
+                }
               });
         });
   }

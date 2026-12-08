@@ -25,6 +25,13 @@ public final class DemoLink implements Headset.Link {
     values.put("head_detection.enabled", "true");
     values.put("auto_connection.enabled", "true");
     values.put("auto_power_off.value", "15");
+    values.put("metadata.title", "Studio demo");
+    values.put("metadata.artist", "Zik 2 Control");
+    values.put("metadata.playing", "true");
+    values.put("source.type", "a2dp");
+    values.put("preset.id", "7");
+    values.put("preset.bypass", "false");
+    values.put("preset.counter", "12");
     values.put("battery.percent", "72");
     values.put("battery.state", "in_use");
     values.put("software.sip6", "2.05");
@@ -35,6 +42,26 @@ public final class DemoLink implements Headset.Link {
     String[] keys;
     String expected;
     switch (endpoint) {
+      case "/api/audio/track/metadata/get":
+        expected = "metadata";
+        keys = new String[] {"title", "artist", "album", "genre", "playing"};
+        break;
+      case "/api/audio/source/get":
+        expected = "source";
+        keys = new String[] {"type"};
+        break;
+      case "/api/audio/preset/current/get":
+        expected = "preset";
+        keys = new String[] {"id"};
+        break;
+      case "/api/audio/preset/bypass/get":
+        expected = "preset";
+        keys = new String[] {"bypass"};
+        break;
+      case "/api/audio/preset/counter/get":
+        expected = "preset";
+        keys = new String[] {"counter"};
+        break;
       case "/api/system/battery/get":
         expected = "battery";
         keys = new String[] {"percent", "state"};
@@ -80,6 +107,12 @@ public final class DemoLink implements Headset.Link {
   @Override
   public void set(String endpoint, String argument) throws IOException {
     switch (endpoint) {
+      case "/api/audio/preset/bypass/set":
+        if (!"true".equals(argument) && !"false".equals(argument)) {
+          throw new IOException("Expected a boolean preset bypass state");
+        }
+        values.put("preset.bypass", argument);
+        break;
       case "/api/audio/smart_audio_tune/set":
         values.put("smart_audio_tune.enabled", argument);
         break;
@@ -102,8 +135,20 @@ public final class DemoLink implements Headset.Link {
         {
           String[] bands = argument.split(",", -1);
           if (bands.length != 7) throw new IOException("Expected five gains and two coordinates");
-          values.put("thumb_equalizer.r", bands[5]);
-          values.put("thumb_equalizer.theta", bands[6]);
+          int[] position = ThumbWheel.parse(bands[5] + "," + bands[6]);
+          if (position == null) throw new IOException("Invalid EQ wheel coordinates");
+          float[] gains = ThumbWheel.gains(position[0], position[1]);
+          try {
+            for (int i = 0; i < gains.length; i++) {
+              if (Float.parseFloat(bands[i]) != gains[i]) {
+                throw new IOException("Unexpected gain for EQ wheel band " + (i + 1));
+              }
+            }
+          } catch (NumberFormatException invalid) {
+            throw new IOException("Invalid EQ wheel gain", invalid);
+          }
+          values.put("thumb_equalizer.r", Integer.toString(position[0]));
+          values.put("thumb_equalizer.theta", Integer.toString(position[1]));
           break;
         }
       case "/api/audio/sound_effect/angle/set":

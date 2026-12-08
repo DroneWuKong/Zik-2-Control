@@ -76,10 +76,8 @@ public final class Headset {
     return new Choice(type + "," + level, label, type + "&value=" + level);
   }
 
-  // Five band gains precede radius and angle. Each position below uses the
-  // actual gains for that position in the 1.91 Zik thumb equalizer.
-  private static Choice thumb(String position, String label, String gains) {
-    return new Choice(position, label, gains + "," + position);
+  private static Choice thumb(int radius, int angle, String label) {
+    return new Choice(ThumbWheel.id(radius, angle), label, ThumbWheel.argument(radius, angle));
   }
 
   private static final Feature NOISE_MODE =
@@ -116,13 +114,13 @@ public final class Headset {
           "thumb_equalizer",
           "r",
           options(
-              thumb("0,0", "Flat", "0.0,0.0,0.0,0.0,0.0"),
-              thumb("50,0", "Treble lift", "0.0,0.0,1.0,2.0,4.0"),
-              thumb("50,60", "Upper-mid lift", "-1.5,1.5,2.5,2.0,1.0"),
-              thumb("50,120", "Midrange lift", "0.0,3.0,2.5,2.0,0.5"),
-              thumb("50,180", "Bass lift", "4.0,1.5,1.0,0.0,0.0"),
-              thumb("50,240", "Bass and treble lift", "3.0,1.0,0.0,0.5,2.5"),
-              thumb("50,300", "Midrange scoop", "3.0,-2.0,2.0,-0.5,3.5")));
+              thumb(0, 0, "Flat"),
+              thumb(50, 0, "Treble lift"),
+              thumb(50, 60, "Upper-mid lift"),
+              thumb(50, 120, "Midrange lift"),
+              thumb(50, 180, "Bass lift"),
+              thumb(50, 240, "Bass and treble lift"),
+              thumb(50, 300, "Midrange scoop")));
 
   private static final List<Feature> FEATURES =
       Collections.unmodifiableList(
@@ -235,15 +233,35 @@ public final class Headset {
     }
     if (feature == THUMB) {
       if ("0".equals(value)) return "0,0";
-      return value + "," + required(data, "theta");
+      String angle = required(data, "theta");
+      int[] position = ThumbWheel.parse(value + "," + ("360".equals(angle) ? "0" : angle));
+      if (position == null) throw new IOException("Invalid EQ wheel position from headphones");
+      return ThumbWheel.id(position[0], position[1]);
     }
     return value;
   }
 
+  /** Resolves a saved setting. Custom tone wheel positions can also be saved and restored. */
+  public static Choice choiceFor(Feature feature, String id) {
+    for (Choice choice : feature.choices) {
+      if (choice.id.equals(id)) return choice;
+    }
+    if (feature == THUMB) {
+      int[] position = ThumbWheel.parse(id);
+      if (position != null) {
+        return thumb(position[0], position[1], position[0] + "% · " + position[1] + "°");
+      }
+    }
+    return null;
+  }
+
   /** Writes a choice, then requires independent readback of its actual value. */
   public String apply(Feature feature, Choice choice) throws IOException {
-    if (!feature.choices.contains(choice))
+    if (choice == null
+        || (!feature.choices.contains(choice)
+            && (feature != THUMB || ThumbWheel.parse(choice.id) == null))) {
       throw new IllegalArgumentException("Unknown choice for " + feature.label);
+    }
     link.set(feature.setter, choice.argument);
     String actual = read(feature);
     if (!choice.id.equals(actual)) {
@@ -257,13 +275,8 @@ public final class Headset {
     return read(THUMB);
   }
 
-  /** Only calibrated positions exposed by the preset menu may be written. */
   public String setThumb(int radius, int angle) throws IOException {
-    String position = radius + "," + angle;
-    for (Choice choice : THUMB.choices) {
-      if (choice.id.equals(position)) return apply(THUMB, choice);
-    }
-    throw new IllegalArgumentException("Choose one of the calibrated EQ profiles");
+    return apply(THUMB, choiceFor(THUMB, ThumbWheel.id(radius, angle)));
   }
 
   private static String required(Map<String, String> values, String key) throws IOException {
