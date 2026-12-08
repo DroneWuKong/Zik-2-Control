@@ -22,7 +22,7 @@ Control a Parrot Zik 2.0 from a Galaxy S25 or another phone running Android 12 o
 
 An active ID of zero gives the app no positive preset ID to remember. The sync counter tracks changes and cannot establish how many presets the headset stores.
 
-[Physical readbacks and firmware package analysis](FIRMWARE.md)
+[Physical readbacks and firmware research](FIRMWARE.md) · [Inside the headphones’ audio firmware](docs/embedded-audio.md) · [Listen to a softer feedback cue](docs/audio/soft-tic-preview.wav)
 
 ## Sound and headset controls
 

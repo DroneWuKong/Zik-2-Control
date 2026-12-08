@@ -30,6 +30,16 @@ The hash identifies the file examined here. I did not find a manufacturer-publis
 
 [Independent Zik 2 firmware analysis](https://www.dpin.de/nf/computer-it-nerdine-geek/geraete-devices-toys/parrot-zik2/firmware/) · [Archived community command inventory](https://github.com/kradhub/zik2ctl/blob/master/doc/zik2_api_list)
 
+## A first custom sound
+
+The stock 2.05 file `sounds/prompt/tic.wav` contains 3,715 mono PCM frames at 16 kHz. We synthesized a softer cue with the same duration, sample format and file length. Its digital peak is 23.2 dB below the stock cue. You can play it as an ordinary WAV. The event that selects `tic.wav` and its playback level on the headphones still need confirmation.
+
+[Listen to the original soft cue](docs/audio/soft-tic-preview.wav) · [All 21 WAVs and the offline inspection tool](docs/embedded-audio.md)
+
+The 2.01 unit can supply a useful baseline before any firmware update. The most accessible experiment is to store a five-band EQ preset on the headset and check whether it survives a power cycle and works from a second playback source. For a modified firmware image, acceptance by the Zik 2 updater and recovery to a known working image remain unverified. A stock 2.01 image would also let us check which 2.05 findings apply to this unit.
+
+[On-headset preset persistence test](https://github.com/DroneWuKong/Zik-2-Control/issues/2)
+
 ## App 0.9.2 inspection and recall
 
 **Headset → Firmware details** makes three read requests. It asks for the main firmware, PIC firmware and voice pack, the active onboard preset ID, and the headset’s raw volume. The volume scale has no verified mapping to percent or decibels. The report also lists the controls with readable values from the current session. **Copy** copies the report. A missing value records a gap in observation.
@@ -38,6 +48,6 @@ The hash identifies the file examined here. I did not find a manufacturer-publis
 
 The archived Parrot 1.91 Android client uses the activation command with an ID and enable flag. Its preset creation flow first programs the five-band EQ and Concert Hall, then submits the preset name and optional track tags. Whether the 2.01 headset can create and retain a new named preset from our app still needs a hardware check. A useful persistence test would save a named preset, record the returned ID, reconnect, then select that ID and read it back.
 
-The physical observations above came from app 0.9.0. App 0.9.2 passed 11 JVM suites and 54 Android framework simulation tests. Its firmware report and recall of a positive ID still need physical confirmation. The 0.9.2 APK installs on the phone, and the firmware image was inspected offline.
+The physical observations above came from app 0.9.0. App 0.9.2 passed 11 JVM suites and 54 Android framework simulation tests. Its firmware report and recall of a positive ID still need physical confirmation. The APK is an Android application. The firmware image was inspected offline.
 
 [Parrot’s Zik 2 user guide, Producer mode and presets](https://www.parrot.com/assets/s3fs-public/2021-09/zik-2_user-guide_uk.pdf)

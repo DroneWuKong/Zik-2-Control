@@ -24,6 +24,9 @@ jobs:
       - name: Test protocol and models
         run: bash test.sh
 
+      - name: Test offline firmware inspection
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
+
       - name: Install Android SDK 35
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
 
