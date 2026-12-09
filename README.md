@@ -1,6 +1,6 @@
 # Zik 2 Control
 
-[Android](#android) · [Windows and Linux desktop app](desktop/README.md) · [Desktop downloads](https://github.com/DroneWuKong/Zik-2-Control/releases/tag/desktop-v0.1.0)
+[Android](#android) · [Windows and Linux desktop app](desktop/README.md) · [Desktop downloads](https://github.com/DroneWuKong/Zik-2-Control/releases/tag/desktop-v0.1.1)
 
 ## Android
 

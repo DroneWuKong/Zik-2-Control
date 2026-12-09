@@ -1,6 +1,7 @@
 """Paired-device lookup and the Parrot Zik 2 Classic Bluetooth control socket."""
 import ctypes
 from dataclasses import dataclass
+import errno
 import math
 import os
 import queue
@@ -19,6 +20,7 @@ import xml.etree.ElementTree as ET
 CONTROL_UUID = UUID("8b6814d3-6ce7-4498-9700-9312c1711f63")
 _RFCOMM_UUIDS = {"0x0003", "0x00000003", "00000003-0000-1000-8000-00805f9b34fb"}
 _MAC = r"[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}"
+_LINUX_AF_BLUETOOTH = 31
 _AF_BTH = 32
 _BTHPROTO_RFCOMM = 3
 
@@ -121,19 +123,48 @@ def _sdp_channel(output):
     return channels.pop()
 
 
+def _linux_sockaddr(address, channel):
+    # Linux sockaddr_rc: native sa_family_t, little-endian bdaddr_t, channel, tail padding.
+    octets = bytes.fromhex(address.replace(":", ""))[::-1]
+    return struct.pack("=H6sBx", _LINUX_AF_BLUETOOTH, octets, channel)
+
+
+def _linux_connect_libc(stream, address, channel, deadline):
+    # Builds without BlueZ headers can create the socket, but cannot encode its address.
+    connect = ctypes.CDLL(None, use_errno=True).connect
+    connect.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint]
+    connect.restype = ctypes.c_int
+    sockaddr = _linux_sockaddr(address, channel)
+    stream.setblocking(False)
+    if connect(stream.fileno(), sockaddr, len(sockaddr)) == 0:
+        return
+    error = ctypes.get_errno()
+    if error not in (errno.EINPROGRESS, errno.EALREADY, errno.EWOULDBLOCK, errno.EINTR):
+        raise OSError(error, os.strerror(error))
+    _, writable, failed = select.select([], [stream], [stream], _remaining(deadline))
+    if not writable and not failed:
+        raise TimeoutError("Linux timed out connecting to the headset.")
+    error = stream.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+    if error:
+        raise OSError(error, os.strerror(error))
+
+
 def _linux_socket(address, channel, deadline):
-    if not hasattr(socket, "AF_BLUETOOTH") or not hasattr(socket, "BTPROTO_RFCOMM"):
-        raise OSError("Python needs Linux Bluetooth Classic (AF_BLUETOOTH/RFCOMM) support.")
     if channel is None:
         code, output = _bluez_command(["sdptool", "search", "--bdaddr", address, "--xml", "0x0003"],
                                       deadline)
         if code:
             raise OSError(output or "BlueZ could not read the headset's services.")
         channel = _sdp_channel(output)
-    stream = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
+    family = getattr(socket, "AF_BLUETOOTH", _LINUX_AF_BLUETOOTH)
+    protocol = getattr(socket, "BTPROTO_RFCOMM", _BTHPROTO_RFCOMM)
+    stream = socket.socket(family, socket.SOCK_STREAM, protocol)
     try:
         stream.settimeout(_remaining(deadline))
-        stream.connect((address, channel))
+        if hasattr(socket, "AF_BLUETOOTH") and hasattr(socket, "BTPROTO_RFCOMM"):
+            stream.connect((address, channel))
+        else:
+            _linux_connect_libc(stream, address, channel, deadline)
         stream.settimeout(6.0)
         return stream
     except BaseException:

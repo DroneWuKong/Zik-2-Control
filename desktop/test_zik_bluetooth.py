@@ -1,11 +1,13 @@
 import ctypes
+import errno
 import os
 import struct
 import sys
 import time
 import unittest
 from subprocess import CompletedProcess, TimeoutExpired
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import zik_bluetooth as bt
 
@@ -72,6 +74,60 @@ class ServiceResolution(unittest.TestCase):
 
 
 class LinuxBluetooth(unittest.TestCase):
+    def test_linux_sockaddr_abi(self):
+        packed = bt._linux_sockaddr(ADDRESS, 30)
+        self.assertEqual(packed[:2], (31).to_bytes(2, sys.byteorder))
+        self.assertEqual(packed[2:], bytes.fromhex("cc bb aa 22 11 00 1e 00"))
+        self.assertEqual(len(packed), 10)
+
+    @patch.object(bt.select, "select")
+    @patch.object(ctypes, "CDLL")
+    def test_linux_without_bluez_headers(self, load_libc, select_socket):
+        make_socket = Mock()
+        bare_socket = SimpleNamespace(socket=make_socket, SOCK_STREAM=bt.socket.SOCK_STREAM,
+                                      SOL_SOCKET=bt.socket.SOL_SOCKET, SO_ERROR=bt.socket.SO_ERROR)
+        connect = load_libc.return_value.connect
+        connect.return_value = -1
+        stream = make_socket.return_value
+        stream.getsockopt.return_value = 0
+        select_socket.return_value = ([], [stream], [])
+        with patch.object(bt, "socket", bare_socket), patch.object(ctypes, "get_errno", return_value=errno.EINPROGRESS):
+            active = bt._linux_socket(ADDRESS, 12, time.monotonic() + 5)
+            self.assertIs(active, stream)
+            make_socket.assert_called_once_with(31, bare_socket.SOCK_STREAM, 3)
+            connect.assert_called_once_with(stream.fileno(), bt._linux_sockaddr(ADDRESS, 12), 10)
+            stream.connect.assert_not_called()
+            stream.settimeout.assert_called_with(6.0)
+
+            stream.getsockopt.return_value = errno.ECONNREFUSED
+            with self.assertRaises(OSError) as refused:
+                bt._linux_socket(ADDRESS, 12, time.monotonic() + 5)
+            self.assertEqual(refused.exception.errno, errno.ECONNREFUSED)
+            stream.close.assert_called_once_with()
+
+            stream.close.reset_mock()
+            select_socket.return_value = ([], [], [])
+            with self.assertRaises(TimeoutError):
+                bt._linux_socket(ADDRESS, 12, time.monotonic() + 5)
+            stream.close.assert_called_once_with()
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux libc socket ABI")
+    def test_linux_libc_native_call_on_local_stream(self):
+        # Exercise the real libc call, nonblocking completion and stream over loopback.
+        with bt.socket.socket(bt.socket.AF_INET) as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            listener.settimeout(3)
+            host, port = listener.getsockname()
+            sockaddr = (struct.pack("=H", bt.socket.AF_INET) + struct.pack("!H", port)
+                        + bt.socket.inet_aton(host) + bytes(8))
+            with bt.socket.socket(bt.socket.AF_INET) as client, patch.object(bt, "_linux_sockaddr", return_value=sockaddr):
+                bt._linux_connect_libc(client, ADDRESS, 12, time.monotonic() + 3)
+                peer, _ = listener.accept()
+                with peer:
+                    client.sendall(b"zik")
+                    self.assertEqual(peer.recv(3), b"zik")
+
     @patch.object(bt, "_bluez_command")
     def test_paired_only_on_bluezonew_and_old(self, run):
         output = f"Device {ADDRESS} Studio Zik\nDevice 00:00:00:00:00:01 Other"

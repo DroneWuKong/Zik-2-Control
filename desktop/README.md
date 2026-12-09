@@ -1,14 +1,14 @@
-# Zik 2 Control Desktop 0.1.0
+# Zik 2 Control Desktop 0.1.1
 
 Control a paired **Parrot Zik 2.0** from your Windows or Linux computer. The desktop app reads firmware, battery when available, head detection, noise control and the current onboard preset ID. It can change head detection and noise control or recall an existing preset by number. Opening the connection reads the headset's settings. You choose when to change them.
 
 | Computer | Download and launch |
 | --- | --- |
-| Windows 10/11, Intel or AMD 64-bit | [Download the portable EXE](https://github.com/DroneWuKong/Zik-2-Control/releases/download/desktop-v0.1.0/Zik2Control-0.1.0-windows-x64.exe) and open it. The preview is unsigned. |
-| Linux, Intel or AMD 64-bit | [Download the x64 archive](https://github.com/DroneWuKong/Zik-2-Control/releases/download/desktop-v0.1.0/Zik2Control-0.1.0-linux-x64.tar.gz), extract it and run `./Zik2Control` from the extracted folder. |
-| Linux, ARM64 | [Download the ARM64 archive](https://github.com/DroneWuKong/Zik-2-Control/releases/download/desktop-v0.1.0/Zik2Control-0.1.0-linux-arm64.tar.gz), extract it and run `./Zik2Control` from the extracted folder. |
+| Windows 10/11, Intel or AMD 64-bit | [Download the portable EXE](https://github.com/DroneWuKong/Zik-2-Control/releases/download/desktop-v0.1.1/Zik2Control-0.1.1-windows-x64.exe) and open it. The preview is unsigned. |
+| Linux, Intel or AMD 64-bit | [Download the x64 archive](https://github.com/DroneWuKong/Zik-2-Control/releases/download/desktop-v0.1.1/Zik2Control-0.1.1-linux-x64.tar.gz), extract it and run `./Zik2Control` from the extracted folder. |
+| Linux, ARM64 | [Download the ARM64 archive](https://github.com/DroneWuKong/Zik-2-Control/releases/download/desktop-v0.1.1/Zik2Control-0.1.1-linux-arm64.tar.gz), extract it and run `./Zik2Control` from the extracted folder. |
 
-The downloads include Python and Tk. Linux needs a graphical desktop, Bluetooth Classic, and BlueZ's `bluetoothctl` and `sdptool` for automatic discovery. On Ubuntu and Debian those commands are provided by `bluez`. The Linux binaries are built on Ubuntu 22.04. [Release checksums](https://github.com/DroneWuKong/Zik-2-Control/releases/download/desktop-v0.1.0/SHA256SUMS)
+The downloads include Python and Tk. Linux needs a graphical desktop, Bluetooth Classic, and BlueZ's `bluetoothctl` and `sdptool` for automatic discovery. On Ubuntu and Debian those commands are provided by `bluez`. The Linux binaries are built on Ubuntu 22.04. [Release checksums](https://github.com/DroneWuKong/Zik-2-Control/releases/download/desktop-v0.1.1/SHA256SUMS)
 
 ## Connect your Zik
 
