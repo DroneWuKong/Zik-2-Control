@@ -16,6 +16,6 @@
 2. Connect to the Zik. In **Profiles → Saved profiles**, select **Reference → Apply**. Play a familiar bass passage. Select **Gentle bass → Apply** and replay it at the same playback volume. These profiles enable EQ and send one five-band curve. Keep the same noise-control and Concert Hall settings for the comparison.
 3. To share your own settings, choose **Profiles → Export profiles** and save the JSON file. Export includes your whole local profile library and any five-band curves attached to those profiles. Another phone running Zik 2 Control can import that file without a Parrot account.
 
-Applying a profile sends the values to the stock firmware over the control connection. The app checks the EQ enable state and the curve command acknowledgement. The headset interface has no verified readback for individual band gains. A power-cycle persistence test on a physical 2.05 unit is still open.
+Applying a profile sends the values to the stock firmware over the control connection. The app checks the EQ enable state and the curve command acknowledgement. The headset interface has no verified readback for individual band gains. In a separate onboard save, one physical 2.05 headset retained the Gentle bass preset ID across a full power cycle and recalled it on request. [Compare the audible effect with the controller disconnected](../docs/preset-listening-test.md).
 
 [Firmware observations](../FIRMWARE.md) · [2.05 on-headset persistence test](https://github.com/DroneWuKong/Zik-2-Control/issues/3)

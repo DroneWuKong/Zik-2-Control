@@ -6,9 +6,9 @@ A physical Galaxy S25 running Android 17 and app 0.9.0 read **2.01** from the he
 
 ## Working with stock 2.05
 
-The active research target is 2.05. The latest physical readback from this pair is 2.01. The stock image can be checked locally and the firmware tools run without a headset.
+The active research target is 2.05. The S25 has now read main firmware **2.05** from this pair. The stock image can be checked locally and the firmware tools run without a headset.
 
-In app 0.9.3, **Headset → 2.05 headset test** requests creation of a named onboard preset, records the ID assigned by the headset, and checks its active ID on reconnect. **Cue & gesture preview** opens a local sound comparison and gesture simulator. The phone’s profile list was observed with both starter names in 0.9.0. Onboard save, recall and persistence still require physical results. [Test instructions](releases/v0.9.3/README.md)
+In app 0.9.3, **Headset → 2.05 headset test** requests creation of a named onboard preset, records the ID assigned by the headset, and checks its active ID on reconnect. **Cue & gesture preview** opens a local sound comparison and gesture simulator. The phone’s profile list was observed with both starter names in 0.9.0. On one physical 2.05 headset, Gentle bass saved as preset #1 and a separate read confirmed it was active. The owner powered the headset fully off and back on. The first active ID on reconnect was 0. Explicit recall of #1 then succeeded and the latest active ID was 1. The save counter was 1. [Physical result and listening test](docs/preset-listening-test.md). [Test instructions](releases/v0.9.3/README.md)
 
 | Task | Result |
 | --- | --- |
@@ -51,7 +51,7 @@ The stock 2.05 file `sounds/prompt/tic.wav` contains 3,715 mono PCM frames at 16
 
 [Listen to the original soft cue](docs/audio/soft-tic-preview.wav) · [All 21 WAVs and the offline inspection tool](docs/embedded-audio.md)
 
-The 2.01 unit can supply a useful baseline before any firmware update. The most accessible experiment is to store a five-band EQ preset on the headset and check whether it survives a power cycle and works from a second playback source. For a modified firmware image, acceptance by the Zik 2 updater and recovery to a known working image remain unverified. A stock 2.01 image would also let us check which 2.05 findings apply to this unit.
+The 2.01 readings above serve as the pre-update baseline. The 2.05 run establishes that this pair retained an addressable preset through power loss. Listening with the controller disconnected and playing from a second source are still open tests. For a modified firmware image, acceptance by the Zik 2 updater and recovery to a known working image remain unverified. A stock 2.01 image would also let us check which 2.05 findings apply to this unit.
 
 [On-headset preset persistence test](https://github.com/DroneWuKong/Zik-2-Control/issues/2)
 
@@ -63,6 +63,6 @@ The 2.01 unit can supply a useful baseline before any firmware update. The most 
 
 The archived Parrot 1.91 Android client uses the activation command with an ID and enable flag. Its preset creation flow first programs the five-band EQ and Concert Hall, then submits the preset name and optional track tags. Whether the 2.01 headset can create and retain a new named preset from our app still needs a hardware check. A useful persistence test would save a named preset, record the returned ID, reconnect, then select that ID and read it back.
 
-The physical observations above came from app 0.9.0. App 0.9.2 passed 11 JVM suites and 54 Android framework simulation tests. Its firmware report and recall of a positive ID still need physical confirmation. The APK is an Android application. The firmware image was inspected offline.
+The pre-update 2.01 readings came from app 0.9.0. The physical 2.05 result came from the onboard preset test introduced in 0.9.3. App 0.9.2 passed 11 JVM suites and 54 Android framework simulation tests. Its firmware report and recall of a positive ID still need physical confirmation. The APK is an Android application. The firmware image was inspected offline.
 
 [Parrot’s Zik 2 user guide, Producer mode and presets](https://www.parrot.com/assets/s3fs-public/2021-09/zik-2_user-guide_uk.pdf)

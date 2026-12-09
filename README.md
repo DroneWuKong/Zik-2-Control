@@ -19,6 +19,7 @@ Control a Parrot Zik 2.0 from a Galaxy S25 or another phone running Android 12 o
 | Physical Galaxy S25, Android 17, app 0.9.0, Zik 2 firmware 2.01 | Firmware returned 2.01. The headset reported head detection on, Bluetooth auto-connect on, auto power off at 30 minutes, and Concert Hall enabled with a living room at 120°. |
 | Playback on the same phone and headset | Initial queries for track, input and preset data returned I/O errors. A later query in 0.9.0 returned track metadata, playing status, A2DP input, active preset ID 0, bypass off and sync counter 0. Battery remained unavailable in the recorded attempts. The cause of the intermittent errors is open. |
 | App 0.9.2 release validation | 11 Java test suites and 54 Android 15 framework simulation tests passed. The signed APK passed integrity, alignment, signer-continuity and upgrade checks. Physical confirmation of 0.9.2 diagnostics, raw volume and preset recall is still pending. |
+| Physical Zik 2 on main firmware 2.05 | Gentle bass saved as preset #1 and became active. After a full power cycle, the first read was 0. Explicit recall returned #1 as active. [Listening test with the controller disconnected](docs/preset-listening-test.md) |
 
 An active ID of zero gives the app no positive preset ID to remember. The sync counter tracks changes and cannot establish how many presets the headset stores.
 

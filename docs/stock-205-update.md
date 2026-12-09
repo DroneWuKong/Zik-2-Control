@@ -1,6 +1,6 @@
 # Stock Zik 2.0 update to 2.05
 
-The latest recorded main firmware on this pair is **2.01**. Parrot lists **2.05** specifically for the **Zik 2**. Zik 2 Control 0.9.2 can read the installed version on the S25. Firmware installation requires a separate updater.
+This pair reported **2.01** before the update and **2.05** afterward. Parrot lists **2.05** specifically for the **Zik 2**. Zik 2 Control 0.9.2 can read the installed version on the S25. Firmware installation requires a separate updater. [Post-update headset test](preset-listening-test.md)
 
 [Parrot’s Zik downloads](https://www.parrot.com/en/support/documentation/zik) · [Physical 2.01 baseline](../FIRMWARE.md)
 
