@@ -70,39 +70,65 @@ jobs:
             build/reports/zik-ui/
           if-no-files-found: ignore
 
-  publish-test-release:
+  publish-release:
     needs: build-and-test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Test release ')
+    if: >
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (startsWith(github.event.head_commit.message, 'Release ') || startsWith(github.event.head_commit.message, 'Test release ') ||
+      startsWith(github.event.head_commit.message, 'Clean release '))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Verify and publish the signed test kit
+      - name: Verify and publish the signed APK
         env:
           GH_TOKEN: ${{ github.token }}
+          CLEAN: ${{ startsWith(github.event.head_commit.message, 'Clean release ') }}
+          PRERELEASE: ${{ startsWith(github.event.head_commit.message, 'Test release ') || startsWith(github.event.head_commit.message, 'Clean release ') }}
         run: |
           set -euo pipefail
           version=$(python3 -c "import xml.etree.ElementTree as E; print(E.parse('AndroidManifest.xml').getroot().attrib['{http://schemas.android.com/apk/res/android}versionName'])")
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="v$version"
-          release_dir="releases/$tag"
+          release_dir="releases/v$version"
+          title="Zik 2 Control $version"
           apk="Zik-2-Control-$version.apk"
-          (cd "$release_dir" && sha256sum -c SHA256SUMS)
+          package=dev.jeremiah.zik2
+          signer=dd8282fa68f07aeeedeac77ed15c63d64370e306d7c7a9f6e81c8db3edf3a77f
+          if [[ "$CLEAN" == true ]]; then
+            tag="v$version-clean"
+            title="Zik 2 Control Clean $version"
+            apk="Zik-2-Control-Clean-$version.apk"
+            package=dev.jeremiah.zik2.clean
+            signer=da3dbaf26fa0edfeb97e97b409f1bce7d768e53e6d5771cabc8f4fa6aded8c2b
+          fi
+          (cd "$release_dir" && sha256sum "$apk") > "$RUNNER_TEMP/SHA256SUMS"
+          grep -Fxf "$RUNNER_TEMP/SHA256SUMS" "$release_dir/SHA256SUMS"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
           build_tools="$ANDROID_HOME/build-tools/35.0.0"
           "$build_tools/apksigner" verify --verbose --print-certs "$release_dir/$apk" > "$RUNNER_TEMP/zik-signer.txt"
-          grep -Fx 'Signer #1 certificate SHA-256 digest: dd8282fa68f07aeeedeac77ed15c63d64370e306d7c7a9f6e81c8db3edf3a77f' "$RUNNER_TEMP/zik-signer.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $signer" "$RUNNER_TEMP/zik-signer.txt"
           "$build_tools/aapt" dump badging "$release_dir/$apk" > "$RUNNER_TEMP/zik-package.txt"
-          grep -F "package: name='dev.jeremiah.zik2'" "$RUNNER_TEMP/zik-package.txt" | grep -F "versionName='$version'"
-          unzip -p "$release_dir/$apk" assets/205-test-bench.html | cmp - assets/205-test-bench.html
-          mkdir "$RUNNER_TEMP/zik-kit"
-          cp "$release_dir/$apk" assets/205-test-bench.html presets/zik2-starter.json "$RUNNER_TEMP/zik-kit/"
-          (cd "$RUNNER_TEMP/zik-kit" && sha256sum "$apk" 205-test-bench.html zik2-starter.json > SHA256SUMS)
+          grep -F "package: name='$package'" "$RUNNER_TEMP/zik-package.txt" | grep -F "versionName='$version'"
+          code=$(python3 -c "import xml.etree.ElementTree as E; print(E.parse('AndroidManifest.xml').getroot().attrib['{http://schemas.android.com/apk/res/android}versionCode'])")
+          grep -F "versionCode='$code'" "$RUNNER_TEMP/zik-package.txt"
+          if grep -Fx 'application-debuggable' "$RUNNER_TEMP/zik-package.txt"; then
+            echo "Release builds must keep developer simulation off the opening screen" >&2
+            exit 1
+          fi
+          if unzip -Z1 "$release_dir/$apk" | grep -Fx 'assets/205-test-bench.html'; then
+            echo "Firmware test bench must stay outside the app" >&2
+            exit 1
+          fi
+          if "$build_tools/aapt" dump xmltree "$release_dir/$apk" AndroidManifest.xml | grep -F 'FirmwareLabActivity'; then
+            echo "Firmware lab must stay outside the app" >&2
+            exit 1
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha')
             [[ "$ref" == "$GITHUB_SHA" ]]
-            gh release upload "$tag" "$RUNNER_TEMP/zik-kit/"* --clobber
+            gh release upload "$tag" "$release_dir/$apk" "$RUNNER_TEMP/SHA256SUMS" --clobber
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Zik 2 Control $version · headset test" --notes-file "$release_dir/README.md" "$RUNNER_TEMP/zik-kit/"*
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease="$PRERELEASE" --title "$title" --notes-file "$release_dir/README.md" "$release_dir/$apk" "$RUNNER_TEMP/SHA256SUMS"
           fi

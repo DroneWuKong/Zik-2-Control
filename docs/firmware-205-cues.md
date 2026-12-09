@@ -2,7 +2,7 @@
 
 We designed three original feedback sounds against named resources in the stock firmware. Menu confirmation uses two rising notes, the volume cue is a brief single tap, and shutdown uses three descending notes. Play these standalone WAVs on a phone or computer to compare the designs.
 
-[Listen to menu confirmation](audio/menu-ok-205.wav) · [Listen to shutdown](audio/shutdown-205.wav)
+To compare the cues or try the gesture prototype, download the standalone HTML file and open it in a browser. The gesture pad responds to touches on that page. [Download source file](205-test-bench.html?raw=1) · [Listen to menu confirmation](audio/menu-ok-205.wav) · [Listen to shutdown](audio/shutdown-205.wav)
 
 | Cue | Stock WAV filename | Frames | Duration | Stock digital peak | Preview digital peak |
 | --- | --- | ---: | ---: | ---: | ---: |

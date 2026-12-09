@@ -20,7 +20,7 @@ import org.robolectric.shadows.ShadowAlertDialog;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, qualifiers = "w360dp-h780dp-port-xxhdpi")
 @LooperMode(LooperMode.Mode.PAUSED)
-public class StudioSmoke {
+public class StudioSmoke extends DebugUiFixture {
   static <T extends View> T find(View v, Class<T> cls, List<T> result) {
     if (cls.isInstance(v)) result.add(cls.cast(v));
     if (v instanceof ViewGroup) {

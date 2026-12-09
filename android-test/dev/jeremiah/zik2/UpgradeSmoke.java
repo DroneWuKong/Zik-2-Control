@@ -20,7 +20,7 @@ import org.robolectric.shadows.ShadowAlertDialog;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, manifest = Config.NONE)
 @LooperMode(LooperMode.Mode.PAUSED)
-public final class UpgradeSmoke {
+public final class UpgradeSmoke extends DebugUiFixture {
   private static ActivityController<MainActivity> build() {
     ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class);
     controller

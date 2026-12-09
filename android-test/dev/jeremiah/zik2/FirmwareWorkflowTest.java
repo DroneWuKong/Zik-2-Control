@@ -8,6 +8,8 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.view.View;
+import android.widget.EditText;
+import android.widget.ListView;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,7 +39,7 @@ public final class FirmwareWorkflowTest {
     final List<String> log = new ArrayList<>();
     final DemoLink fixture = new DemoLink();
     int active = 24;
-    boolean rejectRecall;
+    boolean rejectRecall, ignoreRecall;
 
     public Map<String, String> get(String path, String tag) throws IOException {
       log.add(path);
@@ -54,7 +56,7 @@ public final class FirmwareWorkflowTest {
     public void activatePreset(int id) throws IOException {
       log.add("activate:" + id);
       if (rejectRecall) throw new IOException("Headset declined this query");
-      active = id;
+      if (!ignoreRecall) active = id;
     }
   }
 
@@ -124,6 +126,53 @@ public final class FirmwareWorkflowTest {
     LifecycleSmoke.set(activity, "deviceKey", B);
     row("On-headset preset");
     assertFalse(dialog().getButton(DialogInterface.BUTTON_POSITIVE).isShown());
+  }
+
+  private EditText openIdEntry() throws Exception {
+    row("On-headset preset");
+    ListView choices = dialog().getListView();
+    assertEquals("Enter preset ID", choices.getAdapter().getItem(0));
+    choices.performItemClick(choices.getAdapter().getView(0, null, choices), 0, 0);
+    return UiSmoke.edit(dialog().getWindow().getDecorView(), null);
+  }
+
+  @Test
+  public void freshInstallCanRecallAnExistingIdAndRememberItAfterReadback() throws Exception {
+    EditText input = openIdEntry();
+    assertTrue(peer.log.isEmpty());
+    input.setText("0");
+    tap(DialogInterface.BUTTON_POSITIVE);
+    assertTrue(dialog().isShowing());
+    assertNotNull(input.getError());
+    assertTrue(peer.log.isEmpty());
+    input.setText("999999999999");
+    tap(DialogInterface.BUTTON_POSITIVE);
+    assertTrue(dialog().isShowing());
+    assertTrue(peer.log.isEmpty());
+    input.setText("1");
+    tap(DialogInterface.BUTTON_POSITIVE);
+    UiSmoke.await(activity, "Shortcut #1");
+    assertEquals(Arrays.asList("activate:1", "/api/audio/preset/current/get"), peer.log);
+    assertEquals(1, activity.getSharedPreferences("headset-preset-shortcuts", 0).getInt(A, 0));
+  }
+
+  @Test
+  public void rejectedOrMismatchedEnteredIdLeavesThePreviousShortcutIntact() throws Exception {
+    activity.getSharedPreferences("headset-preset-shortcuts", 0).edit().putInt(A, 24).commit();
+    peer.rejectRecall = true;
+    openIdEntry().setText("1");
+    tap(DialogInterface.BUTTON_POSITIVE);
+    UiSmoke.await(activity, "Preset recall unconfirmed. Headset declined this query");
+    assertEquals(Collections.singletonList("activate:1"), peer.log);
+    peer.rejectRecall = false;
+    peer.ignoreRecall = true;
+    openIdEntry().setText("1");
+    tap(DialogInterface.BUTTON_POSITIVE);
+    UiSmoke.await(
+        activity, "Preset recall unconfirmed. The headset reported a different active preset");
+    assertEquals(
+        Arrays.asList("activate:1", "activate:1", "/api/audio/preset/current/get"), peer.log);
+    assertEquals(24, activity.getSharedPreferences("headset-preset-shortcuts", 0).getInt(A, 0));
   }
 
   @Test

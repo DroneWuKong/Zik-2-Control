@@ -1,16 +1,14 @@
 # Zik 2 Control for Android
 
-Control a Parrot Zik 2.0 from a Galaxy S25 or another phone running Android 12 or newer. This independent Android app connects over Bluetooth Classic. It can adjust noise cancellation, edit the five-band EQ, position the virtual speakers in Concert Hall, and save sound profiles on the phone. The stable app release is **0.9.2**. The **0.9.3** test build adds onboard preset creation and a firmware cue and gesture preview.
+Control a Parrot Zik 2.0 from a Galaxy S25 or another phone running Android 12 or newer. This independent Android app connects over Bluetooth Classic. It can adjust noise cancellation, edit the five-band EQ, position the virtual speakers in Concert Hall, and save sound profiles on the phone. Version **0.9.4** puts saved headset presets alongside the everyday controls for sound, playback and profiles.
 
-[0.9.3 signed test APK](releases/v0.9.3/Zik-2-Control-0.9.3.apk) · [Test instructions](releases/v0.9.3/README.md) · [0.9.2 stable release](releases/v0.9.2/README.md)
+[Download Zik 2 Control Clean 0.9.4](https://github.com/DroneWuKong/Zik-2-Control/releases/download/v0.9.4-clean/Zik-2-Control-Clean-0.9.4.apk) · [Install and transfer profiles](releases/v0.9.4/README.md) · [Earlier releases](https://github.com/DroneWuKong/Zik-2-Control/releases)
 
 ## Install and connect
 
-1. Download the signed APK for the release you want and open it on the phone. Choose **Install** on a first installation or **Update** over an earlier signed release. Updating preserves local profiles and EQ drafts. The version appears below **Zik 2 Control** on the opening screen.
+1. Download the signed APK and open it on the phone. Choose **Install** for 0.9.4 Clean. It installs beside 0.9.3 and has separate phone storage. To carry over saved sound profiles, export them from the old app and import them in Clean. The version appears below **Zik 2 Control** on the opening screen.
 2. Turn on the Zik 2.0 and pair it in Android’s Bluetooth settings. Disconnect it from another source device first if necessary. In Zik 2 Control, tap **Choose paired headphones**, grant **Nearby devices**, and select the headphones.
 3. Open **Headset → Refresh** to read settings. **Sound** adjusts playback effects. **Profiles** stores combinations of settings. For music playback, choose the Zik in the phone’s **Media output** panel.
-
-**Try demo** on the opening screen runs the same controls against a simulated headset. It works without hardware or Bluetooth permission. Demo profiles, preset shortcuts and EQ drafts use separate local storage. **Headset → Exit demo** returns to the opening screen.
 
 ## Hardware and software verification
 
@@ -49,7 +47,7 @@ An active ID of zero gives the app no positive preset ID to remember. The sync c
 ### Use local profiles and track rules
 
 1. In **Profiles**, save the current settings with a name. To attach a five-band curve, save an EQ draft first and select it when saving the profile. A profile uses either the saved curve or the sound-wheel position.
-2. Play a track and open **Profiles → Track rules → Add rule**. Select a profile, then choose title, artist, album or genre fields. The app can fill them from available headset metadata. Demo mode provides a simulated track picker.
+2. Play a track and open **Profiles → Track rules → Add rule**. Select a profile, then choose title, artist, album or genre fields. The app can fill them from available headset metadata.
 3. Enable track rules. The app checks about every 12 seconds while it is connected, open and idle. Matching ignores letter case and requires every entered field to match. The most specific rule takes precedence. A manual adjustment takes precedence for the rest of that track.
 
 **Saved profiles** on the opening screen supports offline inspection, deletion, import and export. Profile backups include named profiles and attached five-band curves. Standalone drafts and device-specific track rules stay on the phone. Import previews the merge, rejects files with invalid settings, and can keep conflicts under distinct names. Long-press the launcher icon for **Noise control**, **Saved profiles** and **Soundstage** shortcuts.
@@ -58,11 +56,11 @@ An active ID of zero gives the app no positive preset ID to remember. The sync c
 
 **Headset → Firmware details** reads the main firmware, secondary controller firmware (PIC), voice pack, active onboard preset ID and raw headset volume. The panel shows which controls have current readings. The firmware version comes from the headset’s software reply. **Headset → Read headset data** requests the current track, audio input, active preset ID, bypass state and sync counter.
 
-**Headset → On-headset preset → Remember preset** stores a shortcut on the phone to the active positive preset ID reported by this pair of headphones. **Recall** requests activation and verifies the returned ID. The shortcut references a preset already on the headphones. The 0.9.3 test build adds **Headset → 2.05 headset test**. You can save a new named Reference or Gentle bass preset on firmware 2.01 or 2.05. Power-cycle and reconnect to check whether the first active ID matches the ID returned at creation.
+**Headset → On-headset preset → Remember preset** stores a shortcut on the phone to the active positive preset ID reported by this pair of headphones. **Recall** requests activation and verifies the returned ID. The shortcut references a preset already on the headphones. For the built-in Gentle bass and Reference curves, open **Headset → Headset EQ presets**. Tap a saved curve such as **Gentle bass · #1** to recall the existing ID on that headset. Clean has separate app storage. For a previously saved headset ID, choose **On-headset preset → Enter preset ID** and enter the number the headphones assigned. For a curve you have never saved, choose its **Save** entry and confirm to create it on firmware 2.01 or 2.05.
 
 ## Troubleshooting
 
-**Music plays through the phone.** On the Galaxy S25, play audio, swipe down from the top right, open **Media output**, and select the Zik. If the selection stays on the phone, open **Settings → Connections → Bluetooth**, tap the gear beside the Zik, and check **Audio**. In the app, **Check media output** shows Android’s media volume and available outputs. **Play quiet test tone** reports the route Android used for this app’s brief tone. You can run it before connecting a control session.
+**Music plays through the phone.** On the Galaxy S25, play audio, swipe down from the top right, open **Media output**, and select the Zik. If the selection stays on the phone, open **Settings → Connections → Bluetooth**, tap the gear beside the Zik, and check **Audio**. In the app, **Check media output** shows Android’s media volume and available outputs.
 
 [Samsung media output guide](https://www.samsung.com/us/support/answer/ANS10001355/) · [Samsung Bluetooth audio troubleshooting](https://www.samsung.com/us/support/troubleshoot/TSG10004679/) · [Parrot Zik 2 user guide](https://www.parrot.com/assets/s3fs-public/2021-09/zik-2_user-guide_uk.pdf)
 
@@ -80,7 +78,7 @@ gradle testDebugUnitTest
 gradle assembleDebug
 ```
 
-The first command runs the JVM model and protocol suites. The second runs Android UI and lifecycle tests under Robolectric. These cover simulated Bluetooth replies, app startup, a 320dp-wide screen at 140% font size, profile recall, Android document-provider streams, device tools, firmware readback, route diagnostics and track rules. The debug APK is under `build/outputs/apk/debug/`. Debug builds use the local debug signing identity. Updating an existing release installation requires the release signer.
+The first command runs the JVM model and protocol suites. The second runs Android UI and lifecycle tests under Robolectric. These cover simulated Bluetooth replies, app startup, a 320dp-wide screen at 140% font size, profile recall, Android document-provider streams, device tools, firmware readback, route diagnostics and track rules. The debug APK is under `build/outputs/apk/debug/`. Its **Try demo** button opens the same controls against a simulated headset with separate profile storage. Debug builds use the local debug signing identity. Updating an existing release installation requires the release signer.
 
 The published release was built with `build.sh`, Android SDK Platform 35, Build Tools 35.0.0, JDK 21 and Python 3. To produce an APK with your own signing key, set `ANDROID_HOME` and `ZIK_KEYSTORE` and run `bash build.sh`. The signer prompts for a password, or can read a local password file from `ZIK_PASSFILE` for unattended builds. The default output is `build/zik-2-control.apk`.
 
@@ -89,7 +87,7 @@ The published release was built with `build.sh`, Android SDK Platform 35, Build 
 | Headset hardware boundary | [Headset](src/dev/jeremiah/zik2/Headset.java) defines the link. [BluetoothLink](src/dev/jeremiah/zik2/BluetoothLink.java) handles physical connections and [DemoLink](src/dev/jeremiah/zik2/DemoLink.java) simulates them. |
 | Wire format, response matching and refresh | [ZikProtocol](src/dev/jeremiah/zik2/ZikProtocol.java) and [HeadsetReadout](src/dev/jeremiah/zik2/HeadsetReadout.java) |
 | Firmware inspection and verified preset recall | [FirmwareInfo](src/dev/jeremiah/zik2/FirmwareInfo.java) and [PresetRecall](src/dev/jeremiah/zik2/PresetRecall.java) |
-| Android audio output and optional tone | [MediaOutputUi](src/dev/jeremiah/zik2/MediaOutputUi.java) and [MediaRouteProbe](src/dev/jeremiah/zik2/MediaRouteProbe.java) |
+| Android audio output | [MediaOutputUi](src/dev/jeremiah/zik2/MediaOutputUi.java) |
 | Parametric EQ and wheel tuning | [ParametricEditor](src/dev/jeremiah/zik2/ParametricEditor.java), [Parametric](src/dev/jeremiah/zik2/Parametric.java) and [ThumbWheel](src/dev/jeremiah/zik2/ThumbWheel.java) |
 
 ## Release history
@@ -104,8 +102,9 @@ The published release was built with `build.sh`, Android SDK Platform 35, Build 
 | 0.9.1 | Settings-read status, compatibility retry, direct/wrapped XML support, improved connection diagnostics and media output testing |
 | 0.9.2 | Firmware details and verified recall of an observed onboard preset |
 | 0.9.3 test | Create a named preset, check its first active ID on reconnect, and audition cues and a double-tap prototype |
+| 0.9.4 | Added Headset EQ presets for everyday save and recall, removed the release test screens and added a separate install that can recall an existing headset preset ID. |
 
-Release APKs share package ID `dev.jeremiah.zik2`. The app requests `android.permission.BLUETOOTH_CONNECT` and runs without an Internet permission or bundled native libraries.
+Releases through 0.9.3 use `dev.jeremiah.zik2`. The distributed 0.9.4 Clean APK uses `dev.jeremiah.zik2.clean` with its own signing identity. For future builds of Clean, set `ZIK_STANDALONE=1` when running `build.sh`. The app requests `android.permission.BLUETOOTH_CONNECT` and runs without an Internet permission or bundled native libraries.
 
 | Release | Version code | APK SHA-256 |
 | --- | --- | --- |
@@ -113,6 +112,7 @@ Release APKs share package ID `dev.jeremiah.zik2`. The app requests `android.per
 | 0.9.1 | 10 | `6d63587394a04dbc0275fc22d685664a466388a035da8fe330be7395c6e7346c` |
 | 0.9.2 | 11 | `0e0e461c8e32c7390dd3c04bdac5ee0502999d084fdd56aa247efe0606de9b95` |
 | 0.9.3 test | 12 | `afc4dbdb3fa9409f1b37cba4fa30e80a73fb0a47ae145291ce44bc406418fdf6` |
+| 0.9.4 Clean | 13 | `cd338833981a50a9a28f27e206d06a3a86e43426b449d5c4fb4cd6069d33db4a` |
 
 ## Protocol and asset provenance
 

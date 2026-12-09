@@ -20,7 +20,7 @@ import org.robolectric.shadows.ShadowAlertDialog;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, qualifiers = "w360dp-h740dp-port-xxhdpi")
 @LooperMode(LooperMode.Mode.PAUSED)
-public final class DeviceDialogSmoke {
+public final class DeviceDialogSmoke extends DebugUiFixture {
   private ActivityController<MainActivity> controller;
   private MainActivity a;
 

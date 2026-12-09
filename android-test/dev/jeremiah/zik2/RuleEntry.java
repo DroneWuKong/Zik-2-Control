@@ -23,7 +23,7 @@ import org.robolectric.annotation.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
 @LooperMode(LooperMode.Mode.PAUSED)
-public class RuleEntry {
+public class RuleEntry extends DebugUiFixture {
   static Object field(Object owner, String name) throws Exception {
     Field f = owner.getClass().getDeclaredField(name);
     f.setAccessible(true);

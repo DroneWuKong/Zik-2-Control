@@ -10,26 +10,14 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.provider.Settings;
 import android.view.View;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.io.Closeable;
-import java.io.IOException;
-import java.util.function.Consumer;
 
-/** Phone audio inventory and a user-initiated observation of the test tone's route. */
+/** Read-only inventory of the phone's media volume and available outputs. */
 final class MediaOutputUi {
-  interface Probe {
-    Closeable start(Activity owner, Consumer<String> result);
-  }
-
   static void show(Activity owner) {
-    show(owner, MediaRouteProbe::start);
-  }
-
-  static void show(Activity owner, Probe probe) {
     if (owner.isFinishing() || owner.isDestroyed()) return;
     int style = owner.getResources().getIdentifier("ZikDialog", "style", owner.getPackageName());
     AlertDialog.Builder builder =
@@ -48,16 +36,6 @@ final class MediaOutputUi {
     info.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     body.addView(info);
 
-    Button play = new Button(context);
-    play.setAllCaps(false);
-    play.setText("Play quiet test tone");
-    LinearLayout.LayoutParams buttonSize = new LinearLayout.LayoutParams(-1, -2);
-    buttonSize.topMargin = pad / 2;
-    body.addView(play, buttonSize);
-    TextView result = new TextView(context);
-    result.setText("The test shows which output Android uses for this app’s brief tone.");
-    result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    body.addView(result);
     AlertDialog dialog =
         builder
             .setTitle("Phone media output")
@@ -69,70 +47,6 @@ final class MediaOutputUi {
     dialog
         .getButton(DialogInterface.BUTTON_NEUTRAL)
         .setOnClickListener(v -> info.setText(report(owner)));
-
-    ToneControl tone = new ToneControl(owner, dialog, play, result, probe);
-    View activityWindow = owner.getWindow().getDecorView();
-    activityWindow.addOnAttachStateChangeListener(tone);
-    scroll.addOnAttachStateChangeListener(tone);
-    dialog.setOnDismissListener(
-        d -> {
-          tone.stop();
-          activityWindow.removeOnAttachStateChangeListener(tone);
-          scroll.removeOnAttachStateChangeListener(tone);
-        });
-    play.setOnClickListener(v -> tone.play());
-  }
-
-  private static class ToneControl implements View.OnAttachStateChangeListener {
-    final Activity owner;
-    final AlertDialog dialog;
-    final Button button;
-    final TextView result;
-    final Probe probe;
-    Closeable playback;
-    boolean closed;
-
-    ToneControl(Activity owner, AlertDialog dialog, Button button, TextView result, Probe probe) {
-      this.owner = owner;
-      this.dialog = dialog;
-      this.button = button;
-      this.result = result;
-      this.probe = probe;
-    }
-
-    void play() {
-      if (closed || owner.isFinishing() || owner.isDestroyed() || !button.isEnabled()) return;
-      button.setEnabled(false);
-      result.setText("Checking this tone’s output…");
-      playback =
-          probe.start(
-              owner,
-              message -> {
-                if (closed || !dialog.isShowing() || owner.isFinishing() || owner.isDestroyed())
-                  return;
-                result.setText(message);
-                button.setEnabled(true);
-              });
-    }
-
-    void stop() {
-      closed = true;
-      if (playback == null) return;
-      try {
-        playback.close();
-      } catch (IOException ignored) {
-        // The dialog is already closing.
-      }
-      playback = null;
-    }
-
-    @Override
-    public void onViewDetachedFromWindow(View view) {
-      stop();
-    }
-
-    @Override
-    public void onViewAttachedToWindow(View view) {}
   }
 
   private static String report(Activity owner) {

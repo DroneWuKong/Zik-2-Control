@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const page = readFileSync(new URL('../assets/205-test-bench.html', import.meta.url), 'utf8');
+const page = readFileSync(new URL('../docs/205-test-bench.html', import.meta.url), 'utf8');
 const core = page.match(/<script id="core">([\s\S]+?)<\/script>/)[1];
 const ctx = vm.createContext({crypto: webcrypto});
 const api = vm.runInContext(

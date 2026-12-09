@@ -30,7 +30,7 @@ final class OnboardPreset {
 
   static String query(String name) throws IOException {
     if (name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9 _-]{0,31}"))
-      throw new IOException("Use 1–32 letters, numbers, spaces, hyphens or underscores for the test name");
+      throw new IOException("Use 1–32 letters, numbers, spaces, hyphens or underscores for the preset name");
     // PresetConfig.toZikStringSave in Parrot 1.91 sends id only when editing.
     return "?name=" + name
         + "&album=&link_album=0&artist=&link_artist=0&genre=&link_genre=0&song=&link_song=0";
@@ -50,7 +50,7 @@ final class OnboardPreset {
     }
     Headset headset = new Headset(link);
     if (!supported(headset.firmware()))
-      throw new IOException("This preset test needs a 2.01 or 2.05 firmware reading");
+      throw new IOException("Saving a preset requires firmware 2.01 or 2.05");
     String previous = link.get(CURRENT, "preset").get("id");
     int oldId = nonnegative(previous);
     if (oldId < 0 && !"-1".equals(previous)) throw new IOException("Could not read the starting preset ID");

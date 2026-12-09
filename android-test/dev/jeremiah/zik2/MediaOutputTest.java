@@ -12,11 +12,8 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.TextView;
-import java.io.Closeable;
 import java.util.Collections;
-import java.util.function.Consumer;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -63,6 +60,7 @@ public class MediaOutputTest {
           .setOutputDevices(Collections.singletonList(output(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)));
       MediaOutputUi.show(a);
       AlertDialog d = ShadowAlertDialog.getLatestAlertDialog();
+      assertNull(findText(d.getWindow().getDecorView(), "Play quiet test tone"));
       String call = message(d);
       assertTrue(call, call.contains("7 / 15"));
       assertTrue(call, call.contains("(A2DP)   Not listed"));
@@ -82,68 +80,6 @@ public class MediaOutputTest {
     } finally {
       life.pause().stop().destroy();
     }
-  }
-
-  private static final class TestProbe implements MediaOutputUi.Probe {
-    int starts, closes;
-    Consumer<String> reply;
-
-    public Closeable start(Activity activity, Consumer<String> update) {
-      starts++;
-      reply = update;
-      return () -> closes++;
-    }
-  }
-
-  @Test
-  public void toneOnlyRunsOnTapReportsItsOwnRouteAndCancelsOnDismissal() {
-    ActivityController<Activity> life = Robolectric.buildActivity(Activity.class).setup();
-    try {
-      Activity a = life.get();
-      TestProbe probe = new TestProbe();
-      MediaOutputUi.show(a, probe);
-      AlertDialog d = ShadowAlertDialog.getLatestAlertDialog();
-      View root = d.getWindow().getDecorView();
-      Button play = (Button) findText(root, "Play quiet test tone");
-      TextView status = findText(root, "The test shows");
-      assertEquals(0, probe.starts);
-      play.performClick();
-      assertEquals(1, probe.starts);
-      assertFalse(play.isEnabled());
-      play.performClick();
-      assertEquals(1, probe.starts);
-      probe.reply.accept("This test tone used the phone speaker.");
-      assertTrue(play.isEnabled());
-      assertTrue(status.getText().toString().contains("phone speaker"));
-      play.performClick();
-      assertEquals(2, probe.starts);
-      String pending = status.getText().toString();
-      d.dismiss();
-      shadowOf(Looper.getMainLooper()).idle();
-      probe.reply.accept("This result arrived after dismissal.");
-      assertEquals(pending, status.getText());
-      assertEquals(1, probe.closes);
-    } finally {
-      life.pause().stop().destroy();
-    }
-  }
-
-  @Test
-  public void activityTeardownCancelsAPlayingTone() {
-    ActivityController<Activity> life = Robolectric.buildActivity(Activity.class).setup();
-    Activity a = life.get();
-    TestProbe probe = new TestProbe();
-    MediaOutputUi.show(a, probe);
-    AlertDialog d = ShadowAlertDialog.getLatestAlertDialog();
-    View root = d.getWindow().getDecorView();
-    findText(root, "Play quiet test tone").performClick();
-    TextView status = findText(root, "Checking this tone");
-    a.finish();
-    probe.reply.accept("Stale result");
-    assertFalse(status.getText().toString().equals("Stale result"));
-    life.pause().stop().destroy();
-    shadowOf(Looper.getMainLooper()).idle();
-    assertEquals(1, probe.closes);
   }
 
   @Test

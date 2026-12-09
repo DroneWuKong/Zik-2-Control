@@ -27,7 +27,7 @@ import org.robolectric.shadows.ShadowAlertDialog;
 @Config(sdk = 35, qualifiers = "w360dp-h780dp-port-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
-public final class VisualScreens {
+public final class VisualScreens extends DebugUiFixture {
   static final int W = 1080, H = 2220;
   static final java.nio.file.Path DIR = Paths.get(System.getProperty("zik.screens"));
 

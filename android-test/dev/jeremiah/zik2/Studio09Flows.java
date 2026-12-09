@@ -21,7 +21,7 @@ import org.robolectric.shadows.ShadowAlertDialog;
 @RunWith(RobolectricTestRunner.class)
 @Config(manifest = Config.NONE, sdk = 35, qualifiers = "w360dp-h740dp-port-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-public class Studio09Flows {
+public class Studio09Flows extends DebugUiFixture {
   static View byDescription(View root, String value) {
     if (value.contentEquals(
         root.getContentDescription() == null ? "" : root.getContentDescription())) return root;

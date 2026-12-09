@@ -22,7 +22,7 @@ import org.robolectric.shadows.ShadowAlertDialog;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, manifest = Config.NONE)
 @LooperMode(LooperMode.Mode.PAUSED)
-public class UiSmoke {
+public class UiSmoke extends DebugUiFixture {
   static View search(View v, String label) {
     if (v instanceof TextView && label.contentEquals(((TextView) v).getText())) return v;
     if (v instanceof ViewGroup) {

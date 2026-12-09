@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -38,7 +39,7 @@ public final class MainActivity extends Activity {
   private Typeface headingFont;
   private String releaseName;
   private HeadsetInspector inspector;
-  private HeadsetTestUi headsetTest;
+  private HeadsetEqPresets headsetEqPresets;
   private static final DemoLink.PresetBank DEMO_PRESETS = new DemoLink.PresetBank();
   private SmartRulesController rules;
   private String lastProfileAction = "";
@@ -216,7 +217,7 @@ public final class MainActivity extends Activity {
     recoveryAttempted = false;
     firstReadFailure = "";
     inspector = null;
-    headsetTest = null;
+    headsetEqPresets = null;
     stagedRadius = -1;
     stagedAngle = 0;
     demo = false;
@@ -251,41 +252,7 @@ public final class MainActivity extends Activity {
 
   private void createSessionTools(Headset.Link link) {
     inspector = new HeadsetInspector(link);
-    final int gen = generation;
-    headsetTest =
-        new HeadsetTestUi(
-            this,
-            link,
-            (label, write, job, done) -> {
-              if (gen != generation || headset == null || busy || isDestroyed()) return;
-              if (write) manualChange();
-              busy = true;
-              status = label;
-              render(true);
-              io.execute(
-                  () -> {
-                    job.run();
-                    post(
-                        gen,
-                        () -> {
-                          busy = false;
-                          status = "";
-                          if (linkLost()) {
-                            String report = headsetTest.copyText();
-                            lost("The headset control connection closed during the test.");
-                            showCopyableReport("Headset test result", report);
-                          } else {
-                            render(true);
-                            done.run();
-                          }
-                        });
-                  });
-            },
-            () -> {
-              if (gen == generation && !busy) refresh();
-            },
-            demo,
-            deviceKey);
+    headsetEqPresets = new HeadsetEqPresets(this, link, demo, deviceKey);
     rules =
         new SmartRulesController(
             this,
@@ -608,10 +575,6 @@ public final class MainActivity extends Activity {
         new LinearLayout.LayoutParams(0, -2, 1));
   }
 
-  private void openFirmwareLab() {
-    startActivity(new Intent(this, FirmwareLabActivity.class));
-  }
-
   private void rememberStrength(String mode) {
     if ("anc,1".equals(mode) || "anc,2".equals(mode)) lastAnc = mode;
     if ("aoc,1".equals(mode) || "aoc,2".equals(mode)) lastStreet = mode;
@@ -749,9 +712,11 @@ public final class MainActivity extends Activity {
     button(parent, "Choose paired headphones", !remembered, () -> picker(false));
     LinearLayout links = row(parent);
     links.setPadding(0, dp(6), 0, 0);
-    links.addView(
-        makeButton("Try demo", false, this::startDemo), new LinearLayout.LayoutParams(0, -2, 1));
-    gap(links, 6);
+    if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+      links.addView(
+          makeButton("Try demo", false, this::startDemo), new LinearLayout.LayoutParams(0, -2, 1));
+      gap(links, 6);
+    }
     links.addView(
         makeButton(
             "Saved profiles",
@@ -762,7 +727,6 @@ public final class MainActivity extends Activity {
               render(false);
             }),
         new LinearLayout.LayoutParams(0, -2, 1));
-    button(parent, "Cue & gesture preview", false, this::openFirmwareLab);
   }
 
   private void drawQuickControls(LinearLayout parent) {
@@ -924,7 +888,7 @@ public final class MainActivity extends Activity {
         busy
             ? status
             : !launchTarget.isEmpty()
-                ? "Connect your headphones or try the demo to open "
+                ? "Connect your headphones to open "
                     + (StudioShortcuts.NOISE.equals(launchTarget)
                         ? "noise control."
                         : "the soundstage.")
@@ -1277,6 +1241,83 @@ public final class MainActivity extends Activity {
     return demo ? "demo" : deviceKey;
   }
 
+  private void chooseHeadsetEqPreset() {
+    final HeadsetEqPresets presets = headsetEqPresets;
+    if (busy || presets == null || presetKey().isEmpty()) return;
+    String[] options = new String[HeadsetEqPresets.NAMES.length];
+    for (int i = 0; i < options.length; i++) {
+      int id = presets.savedId(i);
+      String name = HeadsetEqPresets.NAMES[i];
+      options[i] = id > 0 ? name + " · #" + id : "Save " + name + "…";
+    }
+    dialog()
+        .setTitle("Headset EQ presets")
+        .setItems(
+            options,
+            (d, curve) -> {
+              if (busy || presets != headsetEqPresets) return;
+              int id = presets.savedId(curve);
+              if (id > 0) {
+                usePresetShortcut(id, false);
+                return;
+              }
+              String name = HeadsetEqPresets.NAMES[curve];
+              String pending = presets.pending(curve);
+              String message = "Enable EQ and save " + name + " on these headphones?";
+              if (!pending.isEmpty())
+                message +=
+                    "\n\nThe earlier save was unconfirmed. Saving again may create another preset.";
+              dialog()
+                  .setTitle("Save " + name + "?")
+                  .setMessage(message)
+                  .setNegativeButton("Cancel", null)
+                  .setPositiveButton(
+                      "Save", (confirm, which) -> saveHeadsetEqPreset(presets, curve, pending))
+                  .show();
+            })
+        .setNegativeButton("Close", null)
+        .show();
+  }
+
+  private void saveHeadsetEqPreset(HeadsetEqPresets presets, int curve, String pending) {
+    if (busy || presets != headsetEqPresets) return;
+    manualChange();
+    final int gen = generation;
+    busy = true;
+    status = "Saving " + HeadsetEqPresets.NAMES[curve] + "…";
+    render(true);
+    io.execute(
+        () -> {
+          try {
+            String result = presets.save(curve, pending);
+            post(
+                gen,
+                () -> {
+                  busy = false;
+                  if (linkLost()) {
+                    lost(result);
+                    return;
+                  }
+                  Toast.makeText(this, result, Toast.LENGTH_LONG).show();
+                  refresh();
+                });
+          } catch (IOException e) {
+            post(
+                gen,
+                () -> {
+                  String reason = message(e);
+                  if (linkLost()) {
+                    lost(reason);
+                    return;
+                  }
+                  busy = false;
+                  status = reason;
+                  render(true);
+                });
+          }
+        });
+  }
+
   private void presetShortcut() {
     if (busy || inspector == null || presetKey().isEmpty()) return;
     int remembered = presetShortcuts().getInt(presetKey(), 0);
@@ -1284,26 +1325,61 @@ public final class MainActivity extends Activity {
     AlertDialog.Builder menu =
         dialog()
             .setTitle("On-headset preset")
-            .setMessage(
-                remembered > 0
-                    ? "This headset’s shortcut points to preset #" + remembered + "."
-                    : "Remember the preset currently active on these headphones, so you can select"
-                        + " it again later.");
+            .setItems(
+                new String[] {"Enter preset ID"},
+                (d, w) -> {
+                  if (gen == generation && !busy) enterPresetId();
+                });
     menu.setNeutralButton(
         remembered > 0 ? "Remember current" : "Remember preset",
         (d, w) -> {
-          if (gen == generation) usePresetShortcut(0);
+          if (gen == generation) usePresetShortcut(0, true);
         });
     if (remembered > 0)
       menu.setPositiveButton(
           "Recall #" + remembered,
           (d, w) -> {
-            if (gen == generation) usePresetShortcut(remembered);
+            if (gen == generation) usePresetShortcut(remembered, false);
           });
     menu.setNegativeButton("Close", null).show();
   }
 
-  private void usePresetShortcut(int remembered) {
+  private void enterPresetId() {
+    final int gen = generation;
+    EditText input = new EditText(this);
+    input.setSingleLine(true);
+    input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+    input.setHint("Preset ID");
+    LinearLayout body = column();
+    body.setPadding(dp(20), dp(4), dp(20), 0);
+    body.addView(input);
+    AlertDialog entry =
+        dialog()
+            .setTitle("Enter preset ID")
+            .setMessage(
+                "Select an existing preset on these headphones and remember it on this phone.")
+            .setView(body)
+            .setPositiveButton("Recall & remember", null)
+            .setNegativeButton("Cancel", null)
+            .show();
+    entry
+        .getButton(AlertDialog.BUTTON_POSITIVE)
+        .setOnClickListener(
+            v -> {
+              int id;
+              try {
+                id = Integer.parseInt(input.getText().toString().trim());
+                if (id <= 0) throw new NumberFormatException();
+              } catch (NumberFormatException invalid) {
+                input.setError("Enter a positive preset ID.");
+                return;
+              }
+              entry.dismiss();
+              if (gen == generation) usePresetShortcut(id, true);
+            });
+  }
+
+  private void usePresetShortcut(int remembered, boolean remember) {
     if (busy || inspector == null || presetKey().isEmpty()) return;
     final int gen = generation;
     final String key = presetKey();
@@ -1330,12 +1406,12 @@ public final class MainActivity extends Activity {
                 gen,
                 () -> {
                   busy = false;
+                  if (remember) presetShortcuts().edit().putInt(key, id).apply();
                   if (recall) {
                     Toast.makeText(this, "Headset confirmed preset #" + id + ".", Toast.LENGTH_LONG)
                         .show();
                     refresh();
                   } else {
-                    presetShortcuts().edit().putInt(key, id).apply();
                     status = "Remembered preset #" + id + " for this headset.";
                     render(true);
                   }
@@ -1361,11 +1437,6 @@ public final class MainActivity extends Activity {
   }
 
   private void drawHeadset() {
-    sectionTitle(body, "Firmware testing", "headset");
-    LinearLayout tests = surface(body, CARD, 0);
-    setting(tests, "2.05 headset test", "Save & verify EQ", () -> headsetTest.open())
-        .setEnabled(!busy && headsetTest != null && !presetKey().isEmpty());
-    setting(tests, "Cue & gesture preview", "Offline", this::openFirmwareLab);
     sectionTitle(body, "Headset settings", "headset");
     LinearLayout settings = surface(body, CARD, 0);
     for (Headset.Feature f : Headset.features()) if (!sound(f)) featureRow(settings, f);
@@ -1377,6 +1448,8 @@ public final class MainActivity extends Activity {
     LinearLayout media = surface(body, CARD, 0);
     setting(media, "Read headset data", "Track, input & preset", () -> readHeadsetData(false))
         .setEnabled(!busy);
+    setting(media, "Headset EQ presets", "Reference & Gentle bass", this::chooseHeadsetEqPreset)
+        .setEnabled(!busy && headsetEqPresets != null && !presetKey().isEmpty());
     int remembered = presetShortcuts().getInt(presetKey(), 0);
     setting(
             media,
