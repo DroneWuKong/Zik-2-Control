@@ -1,4 +1,8 @@
-# Zik 2 Control for Android
+# Zik 2 Control
+
+[Android](#android) · [Windows and Linux desktop app](desktop/README.md) · [Desktop downloads](https://github.com/DroneWuKong/Zik-2-Control/releases/tag/desktop-v0.1.0)
+
+## Android
 
 Control a Parrot Zik 2.0 from a Galaxy S25 or another phone running Android 12 or newer. This independent Android app connects over Bluetooth Classic. It can adjust noise cancellation, edit the five-band EQ, position the virtual speakers in Concert Hall, and save sound profiles on the phone. Version **0.9.4** puts saved headset presets alongside the everyday controls for sound, playback and profiles.
 

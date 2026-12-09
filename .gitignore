@@ -1,6 +1,7 @@
 .gradle/
 .idea/
 build/
+/dist/desktop/
 local.properties
 *.p12
 *.jks
