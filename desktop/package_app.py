@@ -55,6 +55,7 @@ def bundle(output):
         flags = [
             sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
             "--windowed", "--noupx", "--name", name,
+            "--paths", str(HERE.parent / "tools"),
             "--workpath", str(work / "build"), "--specpath", str(work),
             "--distpath", str(work / "dist"),
             "--add-data", f"{HERE / 'zik-icon.png'}{os.pathsep}.",

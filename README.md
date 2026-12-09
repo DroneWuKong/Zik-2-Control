@@ -1,6 +1,8 @@
 # Zik 2 Control
 
-[Android](#android) · [Windows and Linux desktop app](desktop/README.md) · [Desktop downloads](https://github.com/DroneWuKong/Zik-2-Control/releases/tag/desktop-v0.1.1)
+[Android](#android) · [Windows and Linux desktop app](desktop/README.md) · [Desktop downloads](https://github.com/DroneWuKong/Zik-2-Control/releases/tag/desktop-v0.2.0)
+
+Desktop 0.2.0 brings the EQ wheel, five-band editor, Concert Hall, headset settings, Android profile backups, track rules and onboard preset management to Windows and Linux.
 
 ## Android
 

@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - desktop/**
+      - tools/stock_205.py
       - .github/workflows/desktop.yml
   pull_request:
     paths:
       - desktop/**
+      - tools/stock_205.py
       - .github/workflows/desktop.yml
   workflow_dispatch:
 

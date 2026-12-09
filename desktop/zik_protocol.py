@@ -134,6 +134,7 @@ class ZikHeadset:
         self._fragments = _Fragments()
         self._late_reads = set()
         self._announced_client = False
+        self.trace = None
 
     @classmethod
     def open(cls, stream):
@@ -153,8 +154,8 @@ class ZikHeadset:
             raise
 
     @classmethod
-    def simulated(cls):
-        return cls.open(_SimulatedStream())
+    def simulated(cls, state=None):
+        return cls.open(_SimulatedStream(state))
 
     @property
     def closed(self):
@@ -225,11 +226,23 @@ class ZikHeadset:
                 return matched
 
     def _request(self, base, method, query=""):
+        path = base + "/" + method if method else base
+        started = time.monotonic()
+        try:
+            result = self._exchange(base, method, query, path)
+        except OSError as exc:
+            if self.trace:
+                self.trace(path, str(exc), time.monotonic() - started)
+            raise
+        if self.trace:
+            self.trace(path, "OK", time.monotonic() - started)
+        return result
+
+    def _exchange(self, base, method, query, path):
         if self.closed:
             raise OSError("Headset disconnected")
         if base in self._late_reads:
             raise ReadUnavailable("A previous read is still outstanding; reconnect to retry")
-        path = base + "/" + method if method else base
         deadline = time.monotonic() + 6
         try:
             self._send(DATA, ("GET " + path + query).encode(), deadline)
@@ -378,12 +391,12 @@ class ZikHeadset:
 
 class _SimulatedStream:
     """Hardware-free peer of the real framed request/parser, enabled only by simulated()."""
-    def __init__(self):
+    def __init__(self, state=None):
         self.reply = bytearray()
-        self.head_detection = False
-        self.active_preset = 0
-        self.noise_enabled = True
-        self.noise_mode = "anc,2"
+        self.state = state if state is not None else {}
+        for key, value in (("active_preset", 0), ("saved_ids", {1}), ("noise_mode", "anc,2"),
+                           ("noise_enabled", True), ("head_detection", False)):
+            self.state.setdefault(key, value)
         self.closed = False
 
     def settimeout(self, seconds):
@@ -424,14 +437,21 @@ class _SimulatedStream:
         self.reply.extend(_frame(DATA, b"\x01\x01" + len(payload).to_bytes(2, "big") + payload))
 
     def respond(self, answer, path, query):
+        import device_controls
+        import profile_controls
+        import sound_controls
+
+        for handler in (profile_controls, sound_controls, device_controls):
+            if handler.simulate(answer, path, query, self.state):
+                return
         if path.endswith("/get"):
-            kind, value = self.noise_mode.split(",")
+            kind, value = self.state["noise_mode"].split(",")
             values = {
                 FIRMWARE: ("software", {"sip6": "2.05"}),
                 BATTERY: ("battery", {"percent": "72", "state": "in_use"}),
-                WEAR: ("head_detection", {"enabled": str(self.head_detection).lower()}),
-                PRESET: ("preset", {"id": str(self.active_preset)}),
-                NOISE_ENABLED: ("noise_control", {"enabled": str(self.noise_enabled).lower()}),
+                WEAR: ("head_detection", {"enabled": str(self.state["head_detection"]).lower()}),
+                PRESET: ("preset", {"id": str(self.state["active_preset"])}),
+                NOISE_ENABLED: ("noise_control", {"enabled": str(self.state["noise_enabled"]).lower()}),
                 NOISE: ("noise_control", {"type": kind, "value": value}),
             }
             key = path.removesuffix("/get")
@@ -441,14 +461,16 @@ class _SimulatedStream:
                 return
         if path in (WEAR + "/set", NOISE_ENABLED + "/set") and query in ("arg=true", "arg=false"):
             if path == WEAR + "/set":
-                self.head_detection = query == "arg=true"
+                self.state["head_detection"] = query == "arg=true"
             else:
-                self.noise_enabled = query == "arg=true"
+                self.state["noise_enabled"] = query == "arg=true"
             return
-        if path == NOISE + "/set" and re.fullmatch(r"arg=(anc|aoc)&value=[12]", query):
-            self.noise_mode = query[4:].replace("&value=", ",")
+        if path == NOISE + "/set" and re.fullmatch(r"arg=((anc|aoc)&value=[12]|off&value=0)", query):
+            self.state["noise_mode"] = query[4:].replace("&value=", ",")
             return
-        if path == ACTIVATE and query == "id=1&enable=1":
-            self.active_preset = 1
-            return
+        if path == ACTIVATE:
+            match = re.fullmatch(r"id=([0-9]{1,10})&enable=1", query)
+            if match and int(match[1]) in self.state["saved_ids"]:
+                self.state["active_preset"] = int(match[1])
+                return
         answer.set("error", "true")
